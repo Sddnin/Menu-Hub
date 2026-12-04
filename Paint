@@ -1,1688 +1,1048 @@
---[[
-	🎨 PAINT v1 — STUDIO EDITION
-	Cải tổ toàn bộ Drawing Studio:
-	• Engine nét vẽ vector (stroke-based) → undo/redo tức thì, không chụp snapshot hàng nghìn Frame
-	• 10 công cụ: Brush, Pencil, Marker, Spray, Eraser thật (xóa nét), Fill, Line, Rect, Ellipse, Picker
-	• Bảng điều khiển trái LUÔN HIỂN THỊ: Size / Opacity / Softness / Spacing / Spray / Symmetry + Mirror + Grid
-	• Đối xứng tâm 1–8 nhánh + gương, xem trước nét vẽ trực tiếp
-	• Màu HSV đầy đủ + palette 48 + màu gần đây + hút màu, 3 layer có độ mờ riêng
-	• Zoom bánh xe / nút, pan chuột phải hoặc nút tay, lưới, 5 nền toan
-	• Lưu dự án trong phiên, nạp/xóa, xuất code clipboard, Reset / Random / Export
-	• Phím tắt đầy đủ, chuột + cảm ứng, tự co giãn mọi màn hình
-]]
+-- ╔══════════════════════════════════════════════════════════════╗
+-- ║ 🎨 DRAWING STUDIO v5.0 — ULTIMATE EDITION ║
+-- ║ Eyedropper • Rainbow • Glow • Mirror • Zoom • Grid • Export ║
+-- ║ Place in StarterPlayerScripts (LocalScript) ║
+-- ╚══════════════════════════════════════════════════════════════╝
 
--- ===== SERVICES =====
-local Players = game:GetService("Players")
+local Players          = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
-local TweenService = game:GetService("TweenService")
-local RunService = game:GetService("RunService")
+local TweenService     = game:GetService("TweenService")
+local RunService       = game:GetService("RunService")
 
 local player = Players.LocalPlayer
-local playerGui = player:WaitForChild("PlayerGui")
+player:WaitForChild("PlayerGui")
 
-for _, n in ipairs({"Paint_v1", "DrawingStudio4"}) do
-	local old = playerGui:FindFirstChild(n)
-	if old then old:Destroy() end
-end
+-- ============================================================
+-- CONSTANTS
+-- ============================================================
+local CANVAS_W, CANVAS_H = 800, 560
+local MAX_HISTORY   = 60
+local SPRAY_PARTICLES = 8
+local MAX_EXPORT    = 8000
+local ZOOM_MIN, ZOOM_MAX = 0.5, 2.5
 
--- ===== FORWARD DECLARATIONS =====
-local toast, setStatus, updateStats, updateToolUI, updateLayerUI, updateColorUI
-local schedulePreview, renderPreview, setColor, pushAction, undo, redo
-local renderStroke, attachStroke, detachStroke, eraseAt, pickColor
-local beginStroke, continueStroke, endStroke, setZoom, applyBg, updateGrid
-local refreshProjects, saveProject, exportArt, clearAll, randomizeBrush, resetBrush
-local applyTheme, toggleMinimize, closeApp, updateScale, serialize, deserialize
-
--- ===== BẢNG MÀU STUDIO =====
-local C = {
-	bg      = Color3.fromRGB(14, 13, 20),
-	bg2     = Color3.fromRGB(22, 20, 32),
-	surface = Color3.fromRGB(28, 26, 42),
-	surface2= Color3.fromRGB(38, 35, 58),
-	hover   = Color3.fromRGB(52, 47, 80),
-	stroke  = Color3.fromRGB(78, 70, 118),
-	text    = Color3.fromRGB(240, 238, 252),
-	dim     = Color3.fromRGB(164, 158, 198),
-	faint   = Color3.fromRGB(112, 106, 150),
-	success = Color3.fromRGB(64, 214, 132),
-	warning = Color3.fromRGB(255, 186, 60),
-	danger  = Color3.fromRGB(255, 84, 96),
-	info    = Color3.fromRGB(86, 170, 255),
-	white   = Color3.fromRGB(255, 255, 255),
+-- ============================================================
+-- THEME
+-- ============================================================
+local T = {
+    bg0  = Color3.fromRGB(  8,   9,  13),
+    bg1  = Color3.fromRGB( 16,  18,  25),
+    bg2  = Color3.fromRGB( 25,  28,  38),
+    bg3  = Color3.fromRGB( 38,  43,  58),
+    line = Color3.fromRGB( 55,  62,  82),
+    acc  = Color3.fromRGB( 99, 140, 255),
+    acc2 = Color3.fromRGB(176, 110, 255),
+    ok   = Color3.fromRGB( 72, 210, 130),
+    warn = Color3.fromRGB(255, 200,  80),
+    err  = Color3.fromRGB(255,  90,  90),
+    txt  = Color3.fromRGB(235, 238, 246),
+    txt2 = Color3.fromRGB(160, 168, 188),
+    txt3 = Color3.fromRGB(100, 110, 132),
+    white= Color3.new(1,1,1),
 }
-local THEMES = {
-	{name = "Spectrum", a = Color3.fromRGB(168, 85, 247), b = Color3.fromRGB(34, 211, 238)},
-	{name = "Sunset",   a = Color3.fromRGB(255, 94, 58),  b = Color3.fromRGB(255, 60, 172)},
-	{name = "Mint",     a = Color3.fromRGB(52, 211, 153), b = Color3.fromRGB(96, 165, 250)},
-}
-local themeIndex = 1
-local function T() return THEMES[themeIndex] end
-local gradList, solidA = {}, {}
 
--- ===== HELPERS =====
-local function new(class, props, parent)
-	local o = Instance.new(class)
-	for k, v in pairs(props) do o[k] = v end
-	if parent then o.Parent = parent end
-	return o
+-- ============================================================
+-- UTILITIES
+-- ============================================================
+local function corner(p, r)
+    local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, r or 10); c.Parent = p; return c
 end
-local function corner(p, r) return new("UICorner", {CornerRadius = UDim.new(0, r or 10)}, p) end
-local function stroke(p, c, t, th)
-	return new("UIStroke", {Color = c or C.stroke, Transparency = t or 0.6, Thickness = th or 1}, p)
+local function stroke(p, col, th, tr)
+    local s = Instance.new("UIStroke"); s.Color = col or T.line; s.Thickness = th or 1
+    s.Transparency = tr or 0.5; s.Parent = p; return s
 end
-local function grad(parent, rotation)
-	local g = Instance.new("UIGradient")
-	g.Rotation = rotation or 0
-	g.Color = ColorSequence.new(T().a, T().b)
-	g.Parent = parent
-	table.insert(gradList, g)
-	return g
+local function label(p, txt, size, font, col, align)
+    local l = Instance.new("TextLabel"); l.BackgroundTransparency = 1; l.Text = txt or ""
+    l.TextSize = size or 14; l.Font = font or Enum.Font.Gotham; l.TextColor3 = col or T.txt
+    l.TextXAlignment = align or Enum.TextXAlignment.Left; l.Parent = p; return l
 end
-local function tintA(obj, prop)
-	obj[prop] = T().a
-	table.insert(solidA, {o = obj, p = prop})
-	return obj
+local function tween(o, props, t_, style, dir)
+    TweenService:Create(o, TweenInfo.new(t_ or 0.25, style or Enum.EasingStyle.Quad, dir or Enum.EasingDirection.Out), props):Play()
 end
-local function btn(props, parent)
-	props.AutoButtonColor = false
-	props.Font = props.Font or Enum.Font.GothamBold
-	return new("TextButton", props, parent)
-end
-local function lbl(props, parent)
-	props.BackgroundTransparency = 1
-	props.Font = props.Font or Enum.Font.Gotham
-	return new("TextLabel", props, parent)
-end
-local function hover(b, base, hov)
-	b.MouseEnter:Connect(function()
-		TweenService:Create(b, TweenInfo.new(0.14), {BackgroundColor3 = hov}):Play()
-	end)
-	b.MouseLeave:Connect(function()
-		TweenService:Create(b, TweenInfo.new(0.14), {BackgroundColor3 = base}):Play()
-	end)
-end
-local function pressable(b)
-	local sc = new("UIScale", {Scale = 1}, b)
-	b.MouseEnter:Connect(function() TweenService:Create(sc, TweenInfo.new(0.12), {Scale = 1.06}):Play() end)
-	b.MouseButton1Down:Connect(function() TweenService:Create(sc, TweenInfo.new(0.08), {Scale = 0.92}):Play() end)
-	b.MouseButton1Up:Connect(function() TweenService:Create(sc, TweenInfo.new(0.15, Enum.EasingStyle.Back), {Scale = 1.06}):Play() end)
-	b.MouseLeave:Connect(function() TweenService:Create(sc, TweenInfo.new(0.12), {Scale = 1}):Play() end)
-end
-local function hex(c)
-	return string.format("#%02X%02X%02X", math.round(c.R*255), math.round(c.G*255), math.round(c.B*255))
-end
-local function copyTbl(t)
-	local r = {}
-	for k, v in pairs(t) do r[k] = v end
-	return r
+local function hover(btn, mult)
+    local orig = btn.BackgroundColor3
+    btn.MouseEnter:Connect(function() tween(btn, {BackgroundColor3 = Color3.fromRGB(
+        math.min(255, orig.R*255*(mult or 1.18)), math.min(255, orig.G*255*(mult or 1.18)), math.min(255, orig.B*255*(mult or 1.18)))}, 0.15) end)
+    btn.MouseLeave:Connect(function() tween(btn, {BackgroundColor3 = orig}, 0.15) end)
 end
 
--- ===== THÔNG SỐ TOAN =====
-local CW, CH = 480, 480
-local MAX_DOTS = 9000
-
--- ===== TRẠNG THÁI =====
+-- ============================================================
+-- STATE
+-- ============================================================
 local S = {
-	tool = "brush",
-	size = 14, opacity = 1, softness = 0.25, spacing = 6, spray = 14, symmetry = 1,
-	mirror = false, grid = false,
-	h = 0.58, s = 0.72, v = 1,
-	color = Color3.fromHSV(0.58, 0.72, 1),
-	zoom = 1, panX = 0, panY = 0, panMode = false,
-	activeLayer = 1,
-	layerVisible = {true, true, true},
-	layerOpacity = {1, 1, 1},
-	bgIndex = 1,
-}
-local BG_DEFS = {
-	{name = "Trắng", c = Color3.fromRGB(255,255,255), trans = 0},
-	{name = "Giấy",  c = Color3.fromRGB(247,240,228), trans = 0},
-	{name = "Xám",   c = Color3.fromRGB(62,64,76),    trans = 0},
-	{name = "Đêm",   c = Color3.fromRGB(20,20,26),    trans = 0},
-	{name = "Trong", c = Color3.fromRGB(255,255,255), trans = 1},
+    drawing=false, tool="brush", color=Color3.fromHSV(0.6,0.7,1),
+    size=14, opacity=1, history={}, histIdx=0, strokeCount=0, dotCount=0,
+    lastPos=nil, layerVisible={true,true,true}, activeLayer=1, presMode=false,
+    zoom=1, rainbow=false, glow=false, mirror=false, grid=true,
+    hue=0, fillDone=false,
 }
 
-local strokes = {}
-local dotCount = 0
-local actions, histIdx = {}, 0
-local recent = {}
-local projects = {}
-local drawing, panning = false, false
-local curStroke = nil
-local shapeRaw, shapeStart = nil, nil
-local panStart, panOrigin = nil, nil
-local spaceHeld = false
-local lastPreview = 0
-local previewToken = 0
-local budgetWarned = false
-local isMinimized = false
-local uisConns, renderConn, camConn = {}, nil, nil
+-- ============================================================
+-- ROOT GUI + ANIMATED BACKGROUND
+-- ============================================================
+local sg = Instance.new("ScreenGui")
+sg.Name = "DrawingStudio5"; sg.ResetOnSpawn = false
+sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+sg.Parent = player.PlayerGui
 
-local TOOLS = {
-	{id="brush",  ico="🖌", name="Brush",   key="B"},
-	{id="pencil", ico="✏️", name="Pencil",  key="P"},
-	{id="marker", ico="🖍", name="Marker",  key="M"},
-	{id="spray",  ico="🌫", name="Spray",   key="S"},
-	{id="eraser", ico="🧽", name="Eraser",  key="E"},
-	{id="fill",   ico="🪣", name="Fill",    key="G"},
-	{id="line",   ico="╱",  name="Line",    key="L"},
-	{id="rect",   ico="▭",  name="Rect",    key="R"},
-	{id="ellipse",ico="◯",  name="Ellipse", key="O"},
-	{id="picker", ico="🎯", name="Picker",  key="I"},
+local root = Instance.new("Frame")
+root.Size = UDim2.new(1,0,1,0); root.BackgroundColor3 = T.bg0
+root.BorderSizePixel = 0; root.Parent = sg
+corner(root, 0)
+
+-- Floating aurora orbs (ambient animation)
+local orb1 = Instance.new("Frame")
+orb1.Size = UDim2.new(0, 520, 0, 520); orb1.Position = UDim2.new(0.1, 0, 0.6, 0)
+orb1.BackgroundColor3 = T.acc; orb1.BackgroundTransparency = 0.94
+orb1.BorderSizePixel = 0; orb1.ZIndex = 1; orb1.Parent = root; corner(orb1, 999)
+local orb2 = Instance.new("Frame")
+orb2.Size = UDim2.new(0, 460, 0, 460); orb2.Position = UDim2.new(0.75, 0, 0.05, 0)
+orb2.BackgroundColor3 = T.acc2; orb2.BackgroundTransparency = 0.94
+orb2.BorderSizePixel = 0; orb2.ZIndex = 1; orb2.Parent = root; corner(orb2, 999)
+
+task.spawn(function()
+    while orb1.Parent do
+        tween(orb1, {Position = UDim2.new(0.22, 0, 0.35, 0)}, 9, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+        task.wait(9)
+        tween(orb1, {Position = UDim2.new(0.1, 0, 0.6, 0)}, 9, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+        task.wait(9)
+    end
+end)
+task.spawn(function()
+    while orb2.Parent do
+        tween(orb2, {Position = UDim2.new(0.6, 0, 0.35, 0)}, 11, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+        task.wait(11)
+        tween(orb2, {Position = UDim2.new(0.75, 0, 0.05, 0)}, 11, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+        task.wait(11)
+    end
+end)
+
+-- Open animation
+root.Size     = UDim2.new(0,0,0,0)
+root.Position = UDim2.new(0.5,0,0.5,0)
+tween(root, {Size = UDim2.new(1,0,1,0), Position = UDim2.new(0,0,0,0)}, 0.7, Enum.EasingStyle.Back)
+
+-- ============================================================
+-- TOP BAR
+-- ============================================================
+local topBar = Instance.new("Frame")
+topBar.Size = UDim2.new(1,-20,0,60); topBar.Position = UDim2.new(0,10,0,8)
+topBar.BackgroundColor3 = T.bg1; topBar.BackgroundTransparency = 0.15
+topBar.BorderSizePixel = 0; topBar.ZIndex = 10; topBar.Parent = root
+corner(topBar, 14); stroke(topBar, T.line, 1, 0.4)
+
+local logoPill = Instance.new("Frame")
+logoPill.Size = UDim2.new(0,250,0,44); logoPill.Position = UDim2.new(0,8,0.5,-22)
+logoPill.BackgroundColor3 = T.acc; logoPill.BorderSizePixel = 0; logoPill.ZIndex = 11
+logoPill.Parent = topBar; corner(logoPill, 22)
+local grad = Instance.new("UIGradient")
+grad.Color = ColorSequence.new(T.acc, T.acc2); grad.Rotation = 60; grad.Parent = logoPill
+local logoLbl = label(logoPill, "🎨 STUDIO v5.0", 17, Enum.Font.GothamBold, T.white, Enum.TextXAlignment.Center)
+logoLbl.Size = UDim2.new(1,0,1,0); logoLbl.ZIndex = 12
+
+local toolHint = label(topBar, "Brush • 14px • 100% • Zoom 100%", 13, Enum.Font.GothamMedium, T.txt3, Enum.TextXAlignment.Center)
+toolHint.Size = UDim2.new(0,320,1,0); toolHint.Position = UDim2.new(0.5,-160,0,0); toolHint.ZIndex = 11
+
+local function refreshHint()
+    toolHint.Text = S.tool:sub(1,1):upper()..S.tool:sub(2)
+        .. " • " .. S.size .. "px • " .. math.floor(S.opacity*100) .. "% • Zoom " .. math.floor(S.zoom*100) .. "%"
+end
+refreshHint()
+
+-- Action buttons (right side)
+local actions = {
+    {id="undo",    ico="↩",  col=T.ok},
+    {id="redo",    ico="↪",  col=T.warn},
+    {id="save",    ico="💾", col=T.acc},
+    {id="zoomOut", ico="🔍−",col=T.bg3},
+    {id="zoomIn",  ico="🔍+",col=T.bg3},
+    {id="grid",    ico="▦",  col=T.bg3},
+    {id="pres",    ico="⛶",  col=T.bg3},
+    {id="help",    ico="?",  col=T.acc2},
+    {id="close",   ico="✕",  col=T.err},
 }
-local TOOL_NAME = {}
-for _, t in ipairs(TOOLS) do TOOL_NAME[t.id] = t.name end
-
--- ===== ROOT GUI =====
-local gui = new("ScreenGui", {
-	Name = "Paint_v1", ResetOnSpawn = false,
-	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-}, playerGui)
-
-local backdrop = new("Frame", {
-	Size = UDim2.new(1,0,1,0), BackgroundColor3 = Color3.fromRGB(8,7,12),
-	BackgroundTransparency = 0.15, BorderSizePixel = 0, ZIndex = 0,
-}, gui)
-new("UIGradient", {Rotation = 90, Color = ColorSequence.new(Color3.fromRGB(10,9,16), Color3.fromRGB(18,14,26))}, backdrop)
-
-local holder = new("Frame", {
-	Size = UDim2.new(0, 1060, 0, 660),
-	Position = UDim2.new(0.5, 0, 0.5, 0),
-	AnchorPoint = Vector2.new(0.5, 0.5),
-	BackgroundTransparency = 1,
-}, gui)
-local holderScale = new("UIScale", {Scale = 1}, holder)
-
-for _, s in ipairs({{12, 0.8, 22}, {24, 0.88, 26}, {38, 0.94, 30}}) do
-	local sh = new("Frame", {
-		Size = UDim2.new(1, s[1], 1, s[1]),
-		Position = UDim2.new(0.5, 0, 0.5, s[1]/4),
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		BackgroundColor3 = Color3.new(0,0,0), BackgroundTransparency = s[2],
-		BorderSizePixel = 0, ZIndex = 0,
-	}, holder)
-	corner(sh, s[3])
+local actBtns = {}
+local rightX = -10
+for i = #actions, 1, -1 do
+    local a = actions[i]
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(0, 44, 0, 44)
+    btn.Position = UDim2.new(1, rightX - 44, 0.5, -22)
+    btn.BackgroundColor3 = a.col; btn.Text = a.ico; btn.TextColor3 = T.txt
+    btn.TextSize = 16; btn.Font = Enum.Font.GothamBold; btn.BorderSizePixel = 0
+    btn.ZIndex = 12; btn.Parent = topBar; corner(btn, 12)
+    hover(btn)
+    actBtns[a.id] = btn
+    rightX = rightX - 52
 end
 
-local main = new("CanvasGroup", {
-	Size = UDim2.new(1,0,1,0), BackgroundColor3 = C.bg,
-	BorderSizePixel = 0, GroupTransparency = 1, ZIndex = 1,
-}, holder)
-corner(main, 18); stroke(main, C.stroke, 0.35, 1.5)
-new("UIGradient", {Rotation = 90, Color = ColorSequence.new(C.bg, C.bg2)}, main)
-local wash = new("Frame", {Size = UDim2.new(1,0,1,0), BackgroundColor3 = C.white, BorderSizePixel = 0, ZIndex = 0}, main)
-corner(wash, 18)
-local wg = grad(wash, 25)
-wg.Transparency = NumberSequence.new({
-	NumberSequenceKeypoint.new(0, 0.94), NumberSequenceKeypoint.new(1, 1),
-})
+-- ============================================================
+-- LEFT SIDEBAR
+-- ============================================================
+local sidebar = Instance.new("Frame")
+sidebar.Size = UDim2.new(0, 190, 1, -88); sidebar.Position = UDim2.new(0, 10, 0, 78)
+sidebar.BackgroundColor3 = T.bg1; sidebar.BackgroundTransparency = 0.15
+sidebar.BorderSizePixel = 0; sidebar.ZIndex = 5; sidebar.Parent = root
+corner(sidebar, 14); stroke(sidebar, T.line, 1, 0.4)
 
--- ===== HEADER =====
-local header = new("Frame", {Size = UDim2.new(1,0,0,56), BackgroundTransparency = 1, ZIndex = 3}, main)
-local brand = new("Frame", {Size = UDim2.new(0,34,0,34), Position = UDim2.new(0,14,0,11),
-	BackgroundColor3 = C.white, BorderSizePixel = 0}, header)
-corner(brand, 17); grad(brand, 45)
-lbl({Size = UDim2.new(1,0,1,0), Text = "P", TextColor3 = C.white, TextSize = 17, Font = Enum.Font.GothamBold}, brand)
-lbl({Position = UDim2.new(0,58,0,9), Size = UDim2.new(0,200,0,20), Text = "PAINT",
-	TextColor3 = C.text, TextSize = 17, Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left}, header)
-lbl({Position = UDim2.new(0,58,0,31), Size = UDim2.new(0,240,0,14), Text = "STUDIO EDITION  •  v1",
-	TextColor3 = C.faint, TextSize = 9, Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left}, header)
-
-local docPill = new("Frame", {Size = UDim2.new(0,236,0,28), Position = UDim2.new(0,268,0,14),
-	BackgroundColor3 = C.surface2, BorderSizePixel = 0}, header)
-corner(docPill, 14); stroke(docPill, C.stroke, 0.5)
-local docLbl = lbl({Size = UDim2.new(1,0,1,0), Text = "Untitled-1  •  480 × 480", TextColor3 = C.dim,
-	TextSize = 10, Font = Enum.Font.GothamBold}, docPill)
-
-local headBtns = {}
-local HEAD_DEFS = {
-	{id="undo", ico="↩", tip="Hoàn tác (Ctrl+Z)"},
-	{id="redo", ico="↪", tip="Làm lại (Ctrl+Y)"},
-	{id="save", ico="💾", tip="Lưu dự án (Ctrl+S)"},
-	{id="proj", ico="📁", tip="Dự án đã lưu"},
-	{id="exp",  ico="📋", tip="Xuất code (Ctrl+E)"},
-	{id="grid", ico="#",  tip="Bật/tắt lưới (Ctrl+G)"},
-	{id="theme",ico="🎨", tip="Đổi chủ đề"},
-	{id="min",  ico="—",  tip="Thu nhỏ"},
-	{id="close",ico="✕",  tip="Đóng"},
-}
-for i, d in ipairs(HEAD_DEFS) do
-	local b = btn({Size = UDim2.new(0,32,0,32), Position = UDim2.new(0, 706 + (i-1)*38, 0, 12),
-		BackgroundColor3 = C.surface2, Text = d.ico, TextColor3 = C.dim, TextSize = 14}, header)
-	corner(b, 9)
-	hover(b, C.surface2, d.id == "close" and C.danger or C.hover)
-	b.MouseEnter:Connect(function() setStatus(d.tip, "idle") end)
-	headBtns[d.id] = b
+local function sectionHead(parent, txt, yScale, yOff)
+    local h = label(parent, txt, 11, Enum.Font.GothamBold, T.txt3)
+    h.Size = UDim2.new(1,-20,0,18); h.Position = UDim2.new(0,10,yScale,yOff); h.ZIndex = 6
+    return h
 end
-new("Frame", {Size = UDim2.new(1,-24,0,1), Position = UDim2.new(0,12,0,56),
-	BackgroundColor3 = C.stroke, BackgroundTransparency = 0.55, BorderSizePixel = 0, ZIndex = 3}, main)
+sectionHead(sidebar, " 🖌 TOOLS", 0, 8)
 
--- ===== RAIL CÔNG CỤ =====
-local rail = new("ScrollingFrame", {
-	Position = UDim2.new(0,12,0,64), Size = UDim2.new(0,56,0,548),
-	BackgroundColor3 = C.surface, BorderSizePixel = 0,
-	CanvasSize = UDim2.new(0,0,0,0), AutomaticCanvasSize = Enum.AutomaticSize.Y,
-	ScrollBarThickness = 3, ScrollBarImageColor3 = T().a, ScrollBarImageTransparency = 0.4,
-	ZIndex = 2,
-}, main)
-corner(rail, 14); stroke(rail, C.stroke, 0.6)
-new("UIPadding", {PaddingTop = UDim.new(0,6), PaddingBottom = UDim.new(0,6), PaddingLeft = UDim.new(0,6)}, rail)
-new("UIListLayout", {Padding = UDim.new(0,4), SortOrder = Enum.SortOrder.LayoutOrder}, rail)
+local toolDefs = {
+    {id="brush",  ico="🖌️", name="Brush",    desc="Smooth stroke"},
+    {id="pencil", ico="✏️", name="Pencil",   desc="Sharp & thin"},
+    {id="marker", ico="🖍️", name="Marker",   desc="Bold + semi"},
+    {id="spray",  ico="🌫️", name="Spray",    desc="Airbrush"},
+    {id="eraser", ico="⬜",  name="Eraser",   desc="Remove pixels"},
+    {id="fill",   ico="🪣",  name="Fill",     desc="Flood fill"},
+    {id="line",   ico="╱",   name="Line",     desc="Straight line"},
+    {id="picker", ico="💧",  name="Eyedrop",  desc="Pick a color"},
+}
 
 local toolBtns = {}
-for i, td in ipairs(TOOLS) do
-	local b = btn({Size = UDim2.new(0,44,0,44), BackgroundColor3 = C.surface2, Text = td.ico,
-		TextColor3 = C.text, TextSize = 18, LayoutOrder = i}, rail)
-	corner(b, 11)
-	local st = stroke(b, C.stroke, 0.8)
-	pressable(b)
-	b.MouseEnter:Connect(function() setStatus(td.name .. "  •  phím " .. td.key, "idle") end)
-	toolBtns[td.id] = {btn = b, stroke = st}
+local toolScroll = Instance.new("ScrollingFrame")
+toolScroll.Size = UDim2.new(1,-6,1,-296); toolScroll.Position = UDim2.new(0,3,0,30)
+toolScroll.BackgroundTransparency = 1; toolScroll.BorderSizePixel = 0
+toolScroll.ScrollBarThickness = 4; toolScroll.ScrollBarImageColor3 = T.acc
+toolScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+toolScroll.CanvasSize = UDim2.new(0,0,0,0); toolScroll.ZIndex = 6
+toolScroll.Parent = sidebar
+
+for i, td in ipairs(toolDefs) do
+    local card = Instance.new("TextButton")
+    card.Size = UDim2.new(1,-6,0,54); card.Position = UDim2.new(0,3,0,(i-1)*59 + 4)
+    card.BackgroundColor3 = td.id == S.tool and T.acc or T.bg2
+    card.BackgroundTransparency = td.id == S.tool and 0 or 0.25
+    card.Text = ""; card.BorderSizePixel = 0; card.ZIndex = 7; card.Parent = toolScroll
+    corner(card, 10)
+    local ico = label(card, td.ico, 22, Enum.Font.Gotham, T.white, Enum.TextXAlignment.Center)
+    ico.Size = UDim2.new(0,40,1,0); ico.Position = UDim2.new(0,4,0,0); ico.ZIndex = 8
+    local nm = label(card, td.name, 14, Enum.Font.GothamBold, T.txt)
+    nm.Size = UDim2.new(1,-54,0,20); nm.Position = UDim2.new(0,50,0,8); nm.ZIndex = 8
+    local ds = label(card, td.desc, 11, Enum.Font.Gotham, T.txt3)
+    ds.Size = UDim2.new(1,-54,0,16); ds.Position = UDim2.new(0,50,1,-22); ds.ZIndex = 8
+    toolBtns[td.id] = card
+    card.MouseButton1Click:Connect(function()
+        for _, v in pairs(toolBtns) do tween(v, {BackgroundColor3 = T.bg2, BackgroundTransparency = 0.25}, 0.2) end
+        tween(card, {BackgroundColor3 = T.acc, BackgroundTransparency = 0}, 0.2)
+        S.tool = td.id
+        refreshHint()
+    end)
 end
 
--- ===== BẢNG TRÁI: BRUSH (luôn hiển thị) =====
-local leftPanel = new("Frame", {Position = UDim2.new(0,76,0,64), Size = UDim2.new(0,200,0,548),
-	BackgroundColor3 = C.surface, BorderSizePixel = 0, ZIndex = 2}, main)
-corner(leftPanel, 14); stroke(leftPanel, C.stroke, 0.6)
-local LP = new("Frame", {Position = UDim2.new(0,12,0,10), Size = UDim2.new(1,-24,1,-20), BackgroundTransparency = 1}, leftPanel)
-lbl({Size = UDim2.new(1,0,0,16), Text = "🖌  THÔNG SỐ NÉT", TextColor3 = C.dim, TextSize = 10,
-	Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left}, LP)
-
-local sliders = {}
-local activeSlider = nil
-local function mkSlider(parent, y, labelText, min, max, get, set, fmt, gradColors)
-	local row = new("Frame", {Size = UDim2.new(1,0,0,30), Position = UDim2.new(0,0,0,y), BackgroundTransparency = 1}, parent)
-	lbl({Size = UDim2.new(1,-56,0,12), Text = labelText, TextColor3 = C.dim, TextSize = 9,
-		Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left}, row)
-	local val = lbl({Position = UDim2.new(1,-56,0,0), Size = UDim2.new(0,56,0,12), Text = "—",
-		TextColor3 = C.text, TextSize = 9, Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Right}, row)
-	local track = new("Frame", {Position = UDim2.new(0,0,0,17), Size = UDim2.new(1,0,0,6),
-		BackgroundColor3 = C.bg, BorderSizePixel = 0}, row)
-	corner(track, 3)
-	local fill
-	if gradColors then
-		new("UIGradient", {Color = gradColors}, track)
-	else
-		fill = new("Frame", {Size = UDim2.new(0,0,1,0), BackgroundColor3 = C.white, BorderSizePixel = 0}, track)
-		corner(fill, 3); grad(fill, 0)
-	end
-	local knob = new("Frame", {Size = UDim2.new(0,10,0,10), Position = UDim2.new(0,0,0.5,0),
-		AnchorPoint = Vector2.new(0.5,0.5), BackgroundColor3 = C.white, BorderSizePixel = 0, ZIndex = 3}, track)
-	corner(knob, 5); stroke(knob, C.bg, 0.4)
-	local hit = new("Frame", {Size = UDim2.new(1,0,1,0), BackgroundTransparency = 1, Active = true, ZIndex = 5}, row)
-	local w = {}
-	function w.sync()
-		local v = get()
-		local r = math.clamp((v-min)/(max-min), 0, 1)
-		if fill then fill.Size = UDim2.new(r,0,1,0) end
-		knob.Position = UDim2.new(r,0,0.5,0)
-		val.Text = fmt(v)
-	end
-	function w.setFromX(x)
-		local r = math.clamp((x - track.AbsolutePosition.X)/track.AbsoluteSize.X, 0, 1)
-		set(min + (max-min)*r)
-		w.sync()
-	end
-	hit.InputBegan:Connect(function(i)
-		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-			activeSlider = w
-			w.setFromX(i.Position.X)
-		end
-	end)
-	table.insert(sliders, w)
-	w.sync()
-	return w
+-- ---- Mode chips (Rainbow / Glow / Mirror) ----
+local chipDefs = {
+    {key="rainbow", ico="🌈", name="Rainbow"},
+    {key="glow",    ico="✨", name="Glow"},
+    {key="mirror",  ico="🪞", name="Mirror"},
+}
+local chipBtns = {}
+for i, cd in ipairs(chipDefs) do
+    local chip = Instance.new("TextButton")
+    chip.Size = UDim2.new(0, 52, 0, 26)
+    chip.Position = UDim2.new(0, 10 + (i-1)*56, 1, -268)
+    chip.BackgroundColor3 = T.bg3; chip.BackgroundTransparency = 0.3
+    chip.Text = cd.ico; chip.TextSize = 15; chip.Font = Enum.Font.GothamBold
+    chip.TextColor3 = T.txt2; chip.BorderSizePixel = 0; chip.ZIndex = 7
+    chip.Parent = sidebar; corner(chip, 8)
+    chipBtns[cd.key] = chip
+    chip.MouseButton1Click:Connect(function()
+        S[cd.key] = not S[cd.key]
+        tween(chip, {
+            BackgroundColor3 = S[cd.key] and T.acc2 or T.bg3,
+            BackgroundTransparency = S[cd.key] and 0 or 0.3,
+            TextColor3 = S[cd.key] and T.white or T.txt2,
+        }, 0.2)
+    end)
 end
+sectionHead(sidebar, " MODES", 1, -290)
 
-local sizeSlider = mkSlider(LP, 24, "CỠ NÉT", 1, 80,
-	function() return S.size end,
-	function(v) S.size = math.max(1, math.round(v)); schedulePreview() end,
-	function(v) return math.round(v) .. " px" end)
-local opSlider = mkSlider(LP, 58, "ĐỘ ĐẬM", 0.05, 1,
-	function() return S.opacity end,
-	function(v) S.opacity = v; schedulePreview() end,
-	function(v) return math.floor(v*100+0.5) .. "%" end)
-local softSlider = mkSlider(LP, 92, "ĐỘ MỀM MÉP", 0, 1,
-	function() return S.softness end,
-	function(v) S.softness = v; schedulePreview() end,
-	function(v) return math.floor(v*100+0.5) .. "%" end)
-local spaceSlider = mkSlider(LP, 126, "KHOẢNG CÁCH", 2, 24,
-	function() return S.spacing end,
-	function(v) S.spacing = math.max(2, math.round(v)); schedulePreview() end,
-	function(v) return math.round(v) .. " px" end)
-local spraySlider = mkSlider(LP, 160, "MẬT ĐỘ PHUN", 2, 40,
-	function() return S.spray end,
-	function(v) S.spray = math.round(v); schedulePreview() end,
-	function(v) return math.round(v) .. " hạt" end)
-local symSlider = mkSlider(LP, 194, "ĐỐI XỨNG TÂM", 1, 8,
-	function() return S.symmetry end,
-	function(v) S.symmetry = math.clamp(math.round(v),1,8); schedulePreview(); updateStats() end,
-	function(v) return "× " .. math.round(v) end)
+-- ---- Sliders ----
+sectionHead(sidebar, " BRUSH SIZE", 1, -236)
+local sizeTrack = Instance.new("Frame")
+sizeTrack.Size = UDim2.new(1,-20,0,6); sizeTrack.Position = UDim2.new(0,10,1,-218)
+sizeTrack.BackgroundColor3 = T.bg3; sizeTrack.BorderSizePixel = 0
+sizeTrack.ZIndex = 6; sizeTrack.Parent = sidebar; corner(sizeTrack, 3)
+local sizeFill = Instance.new("Frame")
+sizeFill.Size = UDim2.new(S.size/60,0,1,0); sizeFill.BackgroundColor3 = T.acc
+sizeFill.BorderSizePixel = 0; sizeFill.ZIndex = 7; sizeFill.Parent = sizeTrack; corner(sizeFill, 3)
+local sizeVal = label(sidebar, S.size.."px", 12, Enum.Font.GothamBold, T.acc, Enum.TextXAlignment.Right)
+sizeVal.Size = UDim2.new(1,-10,0,14); sizeVal.Position = UDim2.new(0,0,1,-206); sizeVal.ZIndex = 7
 
-local mirrorChip = btn({Size = UDim2.new(0.5,-3,0,26), Position = UDim2.new(0,0,0,230),
-	BackgroundColor3 = C.surface2, Text = "🪞 Gương: TẮT", TextColor3 = C.dim, TextSize = 9}, LP)
-corner(mirrorChip, 13); local mirrorStroke = stroke(mirrorChip, C.stroke, 0.8)
-local gridChip = btn({Size = UDim2.new(0.5,-3,0,26), Position = UDim2.new(0.5,3,0,230),
-	BackgroundColor3 = C.surface2, Text = "# Lưới: TẮT", TextColor3 = C.dim, TextSize = 9}, LP)
-corner(gridChip, 13); local gridStroke = stroke(gridChip, C.stroke, 0.8)
+sectionHead(sidebar, " OPACITY", 1, -188)
+local opTrack = Instance.new("Frame")
+opTrack.Size = UDim2.new(1,-20,0,6); opTrack.Position = UDim2.new(0,10,1,-170)
+opTrack.BackgroundColor3 = T.bg3; opTrack.BorderSizePixel = 0
+opTrack.ZIndex = 6; opTrack.Parent = sidebar; corner(opTrack, 3)
+local opFill = Instance.new("Frame")
+opFill.Size = UDim2.new(1,0,1,0); opFill.BackgroundColor3 = T.acc2
+opFill.BorderSizePixel = 0; opFill.ZIndex = 7; opFill.Parent = opTrack; corner(opFill, 3)
+local opVal = label(sidebar, "100%", 12, Enum.Font.GothamBold, T.acc2, Enum.TextXAlignment.Right)
+opVal.Size = UDim2.new(1,-10,0,14); opVal.Position = UDim2.new(0,0,1,-158); opVal.ZIndex = 7
 
-lbl({Position = UDim2.new(0,0,0,266), Size = UDim2.new(1,0,0,14), Text = "XEM TRƯỚC NÉT",
-	TextColor3 = C.faint, TextSize = 9, Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left}, LP)
-local previewBox = new("Frame", {Position = UDim2.new(0,0,0,284), Size = UDim2.new(1,0,0,74),
-	BackgroundColor3 = Color3.fromRGB(250,250,252), BorderSizePixel = 0, ClipsDescendants = true}, LP)
-corner(previewBox, 10); stroke(previewBox, C.stroke, 0.5)
+local sizeDragging, opDragging = false, false
+sizeTrack.InputBegan:Connect(function(inp)
+    if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+        sizeDragging = true
+    end
+end)
+opTrack.InputBegan:Connect(function(inp)
+    if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+        opDragging = true
+    end
+end)
+UserInputService.InputEnded:Connect(function(inp)
+    if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+        sizeDragging = false; opDragging = false
+    end
+end)
+UserInputService.InputChanged:Connect(function(inp)
+    if not (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then return end
+    if sizeDragging then
+        local relX = math.clamp((inp.Position.X - sizeTrack.AbsolutePosition.X) / math.max(1,sizeTrack.AbsoluteSize.X), 0, 1)
+        S.size = math.max(1, math.floor(relX * 60))
+        sizeFill.Size = UDim2.new(relX,0,1,0); sizeVal.Text = S.size.."px"; refreshHint()
+    end
+    if opDragging then
+        local relX = math.clamp((inp.Position.X - opTrack.AbsolutePosition.X) / math.max(1,opTrack.AbsoluteSize.X), 0, 1)
+        S.opacity = relX
+        opFill.Size = UDim2.new(relX,0,1,0); opVal.Text = math.floor(relX*100).."%"; refreshHint()
+    end
+end)
 
-lbl({Position = UDim2.new(0,0,0,368), Size = UDim2.new(1,0,0,14), Text = "MÀU GẦN ĐÂY",
-	TextColor3 = C.faint, TextSize = 9, Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left}, LP)
-local recentRow = new("Frame", {Position = UDim2.new(0,0,0,386), Size = UDim2.new(1,0,0,22), BackgroundTransparency = 1}, LP)
+-- ============================================================
+-- RIGHT PANEL — COLORS + RGB MIXER
+-- ============================================================
+local rightPanel = Instance.new("Frame")
+rightPanel.Size = UDim2.new(0, 190, 1, -88); rightPanel.Position = UDim2.new(1,-200,0,78)
+rightPanel.BackgroundColor3 = T.bg1; rightPanel.BackgroundTransparency = 0.15
+rightPanel.BorderSizePixel = 0; rightPanel.ZIndex = 5; rightPanel.Parent = root
+corner(rightPanel, 14); stroke(rightPanel, T.line, 1, 0.4)
 
-local tipBox = new("Frame", {Position = UDim2.new(0,0,0,418), Size = UDim2.new(1,0,0,74),
-	BackgroundColor3 = C.surface2, BorderSizePixel = 0}, LP)
-corner(tipBox, 10)
-lbl({Position = UDim2.new(0,10,0,8), Size = UDim2.new(1,-20,0,58),
-	Text = "Chuột phải / ✋: di toan\nCon lăn: thu phóng\nShift: vuông / tròn / 45°\nSpace + kéo: di toan",
-	TextColor3 = C.dim, TextSize = 9, TextXAlignment = Enum.TextXAlignment.Left,
-	TextYAlignment = Enum.TextYAlignment.Top, TextWrapped = true}, tipBox)
+sectionHead(rightPanel, " COLORS", 0, 8)
 
-local resetBrushBtn = btn({Size = UDim2.new(0,56,0,28), Position = UDim2.new(0,0,0,500),
-	BackgroundColor3 = C.surface2, Text = "↺ Reset", TextColor3 = C.dim, TextSize = 9}, LP)
-corner(resetBrushBtn, 8); hover(resetBrushBtn, C.surface2, C.hover)
-local randBrushBtn = btn({Size = UDim2.new(0,56,0,28), Position = UDim2.new(0,60,0,500),
-	BackgroundColor3 = C.info, Text = "🎲 Ngẫu", TextColor3 = C.white, TextSize = 9}, LP)
-corner(randBrushBtn, 8); pressable(randBrushBtn)
-local exportBtn = btn({Size = UDim2.new(0,56,0,28), Position = UDim2.new(0,120,0,500),
-	BackgroundColor3 = C.success, Text = "📋 Xuất", TextColor3 = C.white, TextSize = 9}, LP)
-corner(exportBtn, 8); pressable(exportBtn)
+local preview = Instance.new("Frame")
+preview.Size = UDim2.new(1,-20,0,52); preview.Position = UDim2.new(0,10,0,30)
+preview.BackgroundColor3 = S.color; preview.BorderSizePixel = 0
+preview.ZIndex = 6; preview.Parent = rightPanel; corner(preview, 10)
+stroke(preview, T.white, 2, 0.7)
+local previewLbl = label(preview, "#6699FF", 12, Enum.Font.GothamBold, T.white, Enum.TextXAlignment.Center)
+previewLbl.Size = UDim2.new(1,0,1,0); previewLbl.ZIndex = 7
 
--- ===== KHUNG TOAN =====
-local viewport = new("Frame", {Position = UDim2.new(0,284,0,64), Size = UDim2.new(0,520,0,548),
-	BackgroundColor3 = Color3.fromRGB(16,15,24), BorderSizePixel = 0, ClipsDescendants = true, ZIndex = 2}, main)
-corner(viewport, 14); stroke(viewport, C.stroke, 0.55)
-
-local paper = new("Frame", {
-	Size = UDim2.new(0,CW,0,CH), Position = UDim2.new(0.5,0,0.5,0),
-	AnchorPoint = Vector2.new(0.5,0.5), BackgroundColor3 = C.white,
-	BorderSizePixel = 0, ClipsDescendants = true, ZIndex = 2,
-}, viewport)
-corner(paper, 6); stroke(paper, C.stroke, 0.3, 2)
-local paperScale = new("UIScale", {Scale = 1}, paper)
-
-local checker = new("Frame", {Size = UDim2.new(1,0,1,0), BackgroundTransparency = 1, Visible = false, ZIndex = 0}, paper)
-for gy = 0, 11 do
-	for gx = 0, 11 do
-		new("Frame", {
-			Size = UDim2.new(0,40,0,40), Position = UDim2.new(0,gx*40,0,gy*40),
-			BackgroundColor3 = (gx+gy)%2 == 0 and Color3.fromRGB(214,214,220) or Color3.fromRGB(178,178,186),
-			BorderSizePixel = 0,
-		}, checker)
-	end
+-- RGB mixer
+local rgb = {r=102, g=153, b=255}
+local function hexColor(c)
+    return string.format("#%02X%02X%02X", math.floor(c.R*255), math.floor(c.G*255), math.floor(c.B*255))
 end
-
-local layers = {}
-for i = 1, 3 do
-	layers[i] = new("CanvasGroup", {
-		Size = UDim2.new(1,0,1,0), BackgroundTransparency = 1, BorderSizePixel = 0,
-		GroupTransparency = 0, ZIndex = 1 + i,
-	}, paper)
+local function applyCustomColor()
+    S.color = Color3.fromRGB(rgb.r, rgb.g, rgb.b)
+    tween(preview, {BackgroundColor3 = S.color}, 0.15)
+    previewLbl.Text = hexColor(S.color)
 end
-local previewLayer = new("CanvasGroup", {Size = UDim2.new(1,0,1,0), BackgroundTransparency = 1,
-	BorderSizePixel = 0, GroupTransparency = 0.25, ZIndex = 5}, paper)
-
-local gridLayer = new("Frame", {Size = UDim2.new(1,0,1,0), BackgroundTransparency = 1, Visible = false, ZIndex = 6}, paper)
-for i = 1, 11 do
-	new("Frame", {Size = UDim2.new(0,1,1,0), Position = UDim2.new(0,i*40,0,0),
-		BackgroundColor3 = Color3.fromRGB(120,120,150), BackgroundTransparency = 0.7, BorderSizePixel = 0}, gridLayer)
-	new("Frame", {Size = UDim2.new(1,0,0,1), Position = UDim2.new(0,0,0,i*40),
-		BackgroundColor3 = Color3.fromRGB(120,120,150), BackgroundTransparency = 0.7, BorderSizePixel = 0}, gridLayer)
+local rgbBars = {}
+for i, key in ipairs({"r","g","b"}) do
+    local lab = label(rightPanel, key:upper(), 11, Enum.Font.GothamBold, T.txt2)
+    lab.Size = UDim2.new(0,14,0,12); lab.Position = UDim2.new(0,10 + (i-1)*56, 0, 88); lab.ZIndex = 7
+    local track = Instance.new("Frame")
+    track.Size = UDim2.new(0, 48, 0, 8); track.Position = UDim2.new(0, 26 + (i-1)*56, 0, 90)
+    track.BackgroundColor3 = T.bg3; track.BorderSizePixel = 0; track.ZIndex = 7
+    track.Parent = rightPanel; corner(track, 4)
+    local fill = Instance.new("Frame")
+    fill.Size = UDim2.new(rgb[key]/255, 0, 1, 0); fill.BorderSizePixel = 0; fill.ZIndex = 8
+    fill.Parent = track; corner(fill, 4)
+    if key=="r" then fill.BackgroundColor3 = Color3.fromRGB(230,70,70)
+    elseif key=="g" then fill.BackgroundColor3 = Color3.fromRGB(70,210,110)
+    else fill.BackgroundColor3 = Color3.fromRGB(80,140,255) end
+    rgbBars[key] = {track=track, fill=fill, dragging=false}
+    track.InputBegan:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+            rgbBars[key].dragging = true
+        end
+    end)
 end
+UserInputService.InputChanged:Connect(function(inp)
+    if not (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then return end
+    for key, bar in pairs(rgbBars) do
+        if bar.dragging then
+            local relX = math.clamp((inp.Position.X - bar.track.AbsolutePosition.X) / math.max(1,bar.track.AbsoluteSize.X), 0, 1)
+            rgb[key] = math.floor(relX * 255)
+            bar.fill.Size = UDim2.new(relX, 0, 1, 0)
+            applyCustomColor()
+        end
+    end
+end)
 
-local cursorRing = new("Frame", {Size = UDim2.new(0,14,0,14), BackgroundTransparency = 1,
-	BorderSizePixel = 0, Visible = false, ZIndex = 8}, paper)
-corner(cursorRing, 999)
-local cursorStroke = stroke(cursorRing, C.text, 0, 1.5)
-local cursorCore = new("Frame", {Size = UDim2.new(0,2,0,2), Position = UDim2.new(0.5,-1,0.5,-1),
-	BackgroundColor3 = C.text, BorderSizePixel = 0}, cursorRing)
-corner(cursorCore, 1)
-
--- Overlay toan
-local sizeChip = new("Frame", {Position = UDim2.new(0,10,0,10), Size = UDim2.new(0,104,0,24),
-	BackgroundColor3 = C.surface, BackgroundTransparency = 0.15, BorderSizePixel = 0, ZIndex = 10}, viewport)
-corner(sizeChip, 12); stroke(sizeChip, C.stroke, 0.5)
-local symLbl = lbl({Size = UDim2.new(1,0,1,0), Text = "480 × 480", TextColor3 = C.dim, TextSize = 9,
-	Font = Enum.Font.GothamBold}, sizeChip)
-
-local zoomBar = new("Frame", {Position = UDim2.new(0,10,1,-38), Size = UDim2.new(0,196,0,28),
-	BackgroundColor3 = C.surface, BackgroundTransparency = 0.1, BorderSizePixel = 0, Active = true, ZIndex = 10}, viewport)
-corner(zoomBar, 14); stroke(zoomBar, C.stroke, 0.5)
-local zoomOut = btn({Size = UDim2.new(0,26,0,24), Position = UDim2.new(0,2,0,2), BackgroundTransparency = 1,
-	Text = "−", TextColor3 = C.text, TextSize = 16}, zoomBar)
-local zoomLbl = lbl({Position = UDim2.new(0,30,0,0), Size = UDim2.new(0,52,1,0), Text = "100%",
-	TextColor3 = C.dim, TextSize = 10, Font = Enum.Font.GothamBold}, zoomBar)
-local zoomIn = btn({Size = UDim2.new(0,26,0,24), Position = UDim2.new(0,84,0,2), BackgroundTransparency = 1,
-	Text = "+", TextColor3 = C.text, TextSize = 15}, zoomBar)
-local zoomFit = btn({Size = UDim2.new(0,42,0,24), Position = UDim2.new(0,112,0,2), BackgroundColor3 = C.surface2,
-	Text = "Vừa", TextColor3 = C.dim, TextSize = 9}, zoomBar)
-corner(zoomFit, 8)
-local panBtn = btn({Size = UDim2.new(0,36,0,24), Position = UDim2.new(0,158,0,2), BackgroundColor3 = C.surface2,
-	Text = "✋", TextColor3 = C.dim, TextSize = 11}, zoomBar)
-corner(panBtn, 8); local panStroke = stroke(panBtn, C.stroke, 0.8)
-
--- Ngăn dự án
-local drawer = new("Frame", {Position = UDim2.new(1,-232,0,10), Size = UDim2.new(0,222,0,260),
-	BackgroundColor3 = C.surface, BorderSizePixel = 0, Visible = false, Active = true, ZIndex = 20}, viewport)
-corner(drawer, 12); stroke(drawer, T().a, 0.4, 1.5)
-lbl({Position = UDim2.new(0,12,0,8), Size = UDim2.new(1,-50,0,18), Text = "📁  DỰ ÁN ĐÃ LƯU",
-	TextColor3 = C.dim, TextSize = 10, Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left}, drawer)
-local drawerClose = btn({Position = UDim2.new(1,-28,0,6), Size = UDim2.new(0,20,0,20), BackgroundTransparency = 1,
-	Text = "✕", TextColor3 = C.faint, TextSize = 11}, drawer)
-local projScroll = new("ScrollingFrame", {Position = UDim2.new(0,8,0,32), Size = UDim2.new(1,-16,1,-42),
-	BackgroundTransparency = 1, BorderSizePixel = 0, CanvasSize = UDim2.new(0,0,0,0),
-	AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollBarThickness = 4,
-	ScrollBarImageColor3 = T().a, ScrollBarImageTransparency = 0.3}, drawer)
-new("UIListLayout", {Padding = UDim.new(0,6), SortOrder = Enum.SortOrder.LayoutOrder}, projScroll)
-local projEmpty = lbl({Position = UDim2.new(0,0,0.5,-10), Size = UDim2.new(1,0,0,20),
-	Text = "Chưa có dự án nào", TextColor3 = C.faint, TextSize = 10, Visible = false}, drawer)
-
--- ===== BẢNG PHẢI: MÀU + LAYER =====
-local rightPanel = new("Frame", {Position = UDim2.new(0,812,0,64), Size = UDim2.new(0,236,0,548),
-	BackgroundColor3 = C.surface, BorderSizePixel = 0, ZIndex = 2}, main)
-corner(rightPanel, 14); stroke(rightPanel, C.stroke, 0.6)
-local RP = new("Frame", {Position = UDim2.new(0,12,0,10), Size = UDim2.new(1,-24,1,-20), BackgroundTransparency = 1}, rightPanel)
-lbl({Size = UDim2.new(1,0,0,16), Text = "🎨  MÀU SẮC", TextColor3 = C.dim, TextSize = 10,
-	Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left}, RP)
-
-local swatch = new("Frame", {Position = UDim2.new(0,0,0,22), Size = UDim2.new(1,-40,0,40),
-	BackgroundColor3 = S.color, BorderSizePixel = 0}, RP)
-corner(swatch, 10); stroke(swatch, C.white, 0.5, 1.5)
-local hexLbl = lbl({Size = UDim2.new(1,0,1,0), Text = "#5C8AFF", TextColor3 = C.white, TextSize = 12,
-	Font = Enum.Font.GothamBold}, swatch)
-local pickBtn = btn({Position = UDim2.new(1,-34,0,22), Size = UDim2.new(0,34,0,40),
-	BackgroundColor3 = C.surface2, Text = "🎯", TextColor3 = C.text, TextSize = 15}, RP)
-corner(pickBtn, 10); hover(pickBtn, C.surface2, C.hover)
-
-local hueSeq = ColorSequence.new({
-	ColorSequenceKeypoint.new(0.00, Color3.fromRGB(255,0,0)),
-	ColorSequenceKeypoint.new(0.17, Color3.fromRGB(255,220,0)),
-	ColorSequenceKeypoint.new(0.33, Color3.fromRGB(60,255,90)),
-	ColorSequenceKeypoint.new(0.50, Color3.fromRGB(0,230,255)),
-	ColorSequenceKeypoint.new(0.67, Color3.fromRGB(70,90,255)),
-	ColorSequenceKeypoint.new(0.83, Color3.fromRGB(255,60,220)),
-	ColorSequenceKeypoint.new(1.00, Color3.fromRGB(255,0,0)),
-})
-local satGrad = new("UIGradient")
-local valGrad = new("UIGradient")
-local hueSlider = mkSlider(RP, 70, "SẮC ĐỘ (H)", 0, 1,
-	function() return S.h end,
-	function(v) S.h = v; setColor(Color3.fromHSV(S.h,S.s,S.v), true) end,
-	function(v) return math.floor(v*360) .. "°" end, hueSeq)
-local satSlider = mkSlider(RP, 102, "ĐỘ BÃO HÒA (S)", 0, 1,
-	function() return S.s end,
-	function(v) S.s = v; setColor(Color3.fromHSV(S.h,S.s,S.v), true) end,
-	function(v) return math.floor(v*100+0.5) .. "%" end, ColorSequence.new(C.white, S.color))
-satGrad = satSlider and nil
-local valSlider = mkSlider(RP, 134, "ĐỘ SÁNG (V)", 0.05, 1,
-	function() return S.v end,
-	function(v) S.v = v; setColor(Color3.fromHSV(S.h,S.s,S.v), true) end,
-	function(v) return math.floor(v*100+0.5) .. "%" end, ColorSequence.new(Color3.new(0,0,0), S.color))
-
-local paletteScroll = new("ScrollingFrame", {Position = UDim2.new(0,0,0,172), Size = UDim2.new(1,0,0,104),
-	BackgroundColor3 = C.bg, BorderSizePixel = 0, CanvasSize = UDim2.new(0,0,0,0),
-	AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollBarThickness = 4,
-	ScrollBarImageColor3 = T().a, ScrollBarImageTransparency = 0.3}, RP)
-corner(paletteScroll, 10); stroke(paletteScroll, C.stroke, 0.6)
-new("UIPadding", {PaddingLeft = UDim.new(0,6), PaddingTop = UDim.new(0,6), PaddingRight = UDim.new(0,8)}, paletteScroll)
-new("UIGridLayout", {CellSize = UDim2.new(0,23,0,23), CellPadding = UDim2.new(0,3,0,3),
-	SortOrder = Enum.SortOrder.LayoutOrder}, paletteScroll)
+-- Palette grid
+local colorScroll = Instance.new("ScrollingFrame")
+colorScroll.Size = UDim2.new(1,-10,1,-118); colorScroll.Position = UDim2.new(0,5,0,108)
+colorScroll.BackgroundTransparency = 1; colorScroll.BorderSizePixel = 0
+colorScroll.ScrollBarThickness = 4; colorScroll.ScrollBarImageColor3 = T.acc
+colorScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y; colorScroll.ZIndex = 6
+colorScroll.Parent = rightPanel
+local grid = Instance.new("UIGridLayout")
+grid.CellSize = UDim2.new(0, 24, 0, 24); grid.CellPadding = UDim2.new(0, 4, 0, 4)
+grid.SortOrder = Enum.SortOrder.LayoutOrder; grid.Parent = colorScroll
 
 local palette = {}
 for h = 0, 11 do
-	table.insert(palette, Color3.fromHSV(h/12, 0.95, 1))
-	table.insert(palette, Color3.fromHSV(h/12, 0.65, 1))
-	table.insert(palette, Color3.fromHSV(h/12, 0.9, 0.62))
+    table.insert(palette, Color3.fromHSV(h/12, 0.9, 1.0))
+    table.insert(palette, Color3.fromHSV(h/12, 0.6, 1.0))
+    table.insert(palette, Color3.fromHSV(h/12, 0.9, 0.6))
 end
-for i = 0, 9 do
-	local g = i/9
-	table.insert(palette, Color3.new(g,g,g))
-end
-table.insert(palette, Color3.fromRGB(255,255,255))
-table.insert(palette, Color3.fromRGB(0,0,0))
+for h = 0, 5 do table.insert(palette, Color3.fromHSV(h/6, 0.3, 1.0)) end
+for i = 0, 9 do local g = i/9; table.insert(palette, Color3.new(g,g,g)) end
+table.insert(palette, Color3.fromRGB(0,0,0)); table.insert(palette, Color3.fromRGB(255,255,255))
 
-local palBtns = {}
+local selColorBtn, selStroke = nil, nil
 for i, col in ipairs(palette) do
-	local b = btn({Size = UDim2.new(0,23,0,23), BackgroundColor3 = col, Text = "", LayoutOrder = i}, paletteScroll)
-	corner(b, 6)
-	local st = stroke(b, C.stroke, 0.75)
-	b.MouseButton1Click:Connect(function() setColor(col, false) end)
-	table.insert(palBtns, {btn = b, stroke = st, color = col})
+    local btn = Instance.new("TextButton")
+    btn.Text = ""; btn.BackgroundColor3 = col; btn.BorderSizePixel = 0
+    btn.ZIndex = 7; btn.LayoutOrder = i; btn.Parent = colorScroll
+    corner(btn, 6)
+    local st = stroke(btn, T.line, 1, 0.7)
+    btn.MouseButton1Click:Connect(function()
+        S.color = col
+        rgb.r = math.floor(col.R*255); rgb.g = math.floor(col.G*255); rgb.b = math.floor(col.B*255)
+        for k, bar in pairs(rgbBars) do bar.fill.Size = UDim2.new(rgb[k]/255, 0, 1, 0) end
+        applyCustomColor()
+        if selStroke then tween(selStroke, {Thickness=1, Transparency=0.7, Color=T.line}, 0.15) end
+        selColorBtn, selStroke = btn, st
+        tween(st, {Thickness=2.5, Transparency=0, Color=T.white}, 0.15)
+    end)
 end
 
-lbl({Position = UDim2.new(0,0,0,284), Size = UDim2.new(1,0,0,14), Text = "NỀN TOAN",
-	TextColor3 = C.faint, TextSize = 9, Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left}, RP)
-local bgBtns = {}
-for i, bd in ipairs(BG_DEFS) do
-	local b = btn({Position = UDim2.new(0,(i-1)*43,0,302), Size = UDim2.new(0,38,0,22),
-		BackgroundColor3 = bd.c, BackgroundTransparency = bd.trans, Text = "", ToolTip = bd.name}, RP)
-	corner(b, 7)
-	local st = stroke(b, C.stroke, 0.7)
-	b.MouseButton1Click:Connect(function() S.bgIndex = i; applyBg() end)
-	table.insert(bgBtns, {btn = b, stroke = st})
+-- ============================================================
+-- CANVAS AREA
+-- ============================================================
+local canvasArea = Instance.new("Frame")
+canvasArea.Size = UDim2.new(1,-400,1,-88); canvasArea.Position = UDim2.new(0,210,0,78)
+canvasArea.BackgroundColor3 = T.bg0; canvasArea.BackgroundTransparency = 0.4
+canvasArea.BorderSizePixel = 0; canvasArea.ZIndex = 2
+canvasArea.ClipsDescendants = true; canvasArea.Parent = root
+corner(canvasArea, 14); stroke(canvasArea, T.line, 1, 0.6)
+
+local checker = Instance.new("Frame")
+checker.Size = UDim2.new(0, CANVAS_W, 0, CANVAS_H)
+checker.Position = UDim2.new(0.5, -CANVAS_W/2, 0.5, -CANVAS_H/2)
+checker.BackgroundColor3 = Color3.fromRGB(200,200,200)
+checker.BorderSizePixel = 0; checker.ZIndex = 3; checker.Parent = canvasArea
+corner(checker, 14)
+
+local canvasFrame = Instance.new("Frame")
+canvasFrame.Size = UDim2.new(0, CANVAS_W, 0, CANVAS_H)
+canvasFrame.Position = UDim2.new(0.5, -CANVAS_W/2, 0.5, -CANVAS_H/2)
+canvasFrame.BackgroundColor3 = T.white; canvasFrame.BorderSizePixel = 0
+canvasFrame.ZIndex = 4; canvasFrame.ClipsDescendants = true; canvasFrame.Parent = canvasArea
+corner(canvasFrame, 14); stroke(canvasFrame, T.acc, 2, 0.6)
+
+-- Grid overlay (toggleable)
+local gridFrame = Instance.new("Frame")
+gridFrame.Size = UDim2.new(1,0,1,0); gridFrame.BackgroundTransparency = 1
+gridFrame.BorderSizePixel = 0; gridFrame.ZIndex = 5; gridFrame.Parent = canvasFrame
+for x = 40, CANVAS_W-1, 40 do
+    local ln = Instance.new("Frame")
+    ln.Size = UDim2.new(0,1,1,0); ln.Position = UDim2.new(0,x,0,0)
+    ln.BackgroundColor3 = Color3.fromRGB(0,0,0); ln.BackgroundTransparency = 0.93
+    ln.BorderSizePixel = 0; ln.ZIndex = 5; ln.Parent = gridFrame
+end
+for y = 40, CANVAS_H-1, 40 do
+    local ln = Instance.new("Frame")
+    ln.Size = UDim2.new(1,0,0,1); ln.Position = UDim2.new(0,0,0,y)
+    ln.BackgroundColor3 = Color3.fromRGB(0,0,0); ln.BackgroundTransparency = 0.93
+    ln.BorderSizePixel = 0; ln.ZIndex = 5; ln.Parent = gridFrame
 end
 
-lbl({Position = UDim2.new(0,0,0,336), Size = UDim2.new(1,0,0,14), Text = "🗂  LAYER",
-	TextColor3 = C.faint, TextSize = 9, Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left}, RP)
-local layerRows = {}
+-- 3 drawing layers above grid
+local layers = {}
 for i = 1, 3 do
-	local row = new("Frame", {Position = UDim2.new(0,0,0,354 + (i-1)*54), Size = UDim2.new(1,0,0,48),
-		BackgroundColor3 = C.surface2, BorderSizePixel = 0}, RP)
-	corner(row, 10); local st = stroke(row, C.stroke, 0.8)
-	local nameBtn = btn({Position = UDim2.new(0,8,0,4), Size = UDim2.new(0,86,0,20), BackgroundTransparency = 1,
-		Text = "Layer " .. i, TextColor3 = C.text, TextSize = 10, TextXAlignment = Enum.TextXAlignment.Left}, row)
-	local cnt = lbl({Position = UDim2.new(0,8,0,24), Size = UDim2.new(0,86,0,16), Text = "0 nét",
-		TextColor3 = C.faint, TextSize = 9, TextXAlignment = Enum.TextXAlignment.Left}, row)
-	local eye = btn({Position = UDim2.new(1,-58,0,4), Size = UDim2.new(0,24,0,20), BackgroundColor3 = C.surface,
-		Text = "👁", TextColor3 = C.text, TextSize = 10}, row)
-	corner(eye, 6)
-	local clr = btn({Position = UDim2.new(1,-30,0,4), Size = UDim2.new(0,24,0,20), BackgroundColor3 = C.surface,
-		Text = "🗑", TextColor3 = C.dim, TextSize = 10}, row)
-	corner(clr, 6)
-	local opHolder = new("Frame", {Position = UDim2.new(0,100,0,22), Size = UDim2.new(1,-136,0,24),
-		BackgroundTransparency = 1}, row)
-	local opS = mkSlider(opHolder, 0, "", 0, 1,
-		function() return S.layerOpacity[i] end,
-		function(v) S.layerOpacity[i] = v; layers[i].GroupTransparency = 1 - v end,
-		function(v) return math.floor(v*100+0.5) .. "%" end)
-	table.insert(layerRows, {row = row, stroke = st, name = nameBtn, count = cnt, eye = eye, clear = clr, op = opS, idx = i})
+    local l = Instance.new("Frame")
+    l.Size = UDim2.new(1,0,1,0); l.BackgroundTransparency = 1
+    l.BorderSizePixel = 0; l.ZIndex = 5 + i
+    l.ClipsDescendants = true; l.Parent = canvasFrame
+    layers[i] = l
 end
 
--- ===== STATUS BAR =====
-new("Frame", {Size = UDim2.new(1,-24,0,1), Position = UDim2.new(0,12,0,620),
-	BackgroundColor3 = C.stroke, BackgroundTransparency = 0.55, BorderSizePixel = 0, ZIndex = 3}, main)
-local statusDot = new("Frame", {Size = UDim2.new(0,6,0,6), Position = UDim2.new(0,16,0,634),
-	BackgroundColor3 = C.success, BorderSizePixel = 0, ZIndex = 3}, main)
-corner(statusDot, 3)
-local statusLbl = lbl({Position = UDim2.new(0,30,0,628), Size = UDim2.new(0,430,0,18),
-	Text = "Sẵn sàng • vẽ thử lên toan", TextColor3 = C.dim, TextSize = 10,
-	TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 3}, main)
-local statLbl = lbl({Position = UDim2.new(0,470,0,628), Size = UDim2.new(0,300,0,18),
-	Text = "0 nét • 0 điểm", TextColor3 = C.faint, TextSize = 10,
-	TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 3}, main)
-local clearBtn = btn({Position = UDim2.new(1,-108,0,626), Size = UDim2.new(0,96,0,22),
-	BackgroundColor3 = C.danger, Text = "🗑  Xóa hết", TextColor3 = C.white, TextSize = 10, ZIndex = 3}, main)
-corner(clearBtn, 8); pressable(clearBtn)
-
--- ===== ORB THU NHỎ =====
-local orb = new("CanvasGroup", {Size = UDim2.new(0,48,0,48), Position = UDim2.new(1,-64,0,14),
-	AnchorPoint = Vector2.new(1,0), BackgroundColor3 = C.white, BorderSizePixel = 0,
-	Visible = false, GroupTransparency = 1, Active = true, ZIndex = 5}, gui)
-corner(orb, 24); stroke(orb, C.white, 0.5)
-local orbGrad = grad(orb, 45)
-local orbScale = new("UIScale", {Scale = 1}, orb)
-lbl({Size = UDim2.new(1,0,1,0), Text = "P", TextColor3 = C.white, TextSize = 20, Font = Enum.Font.GothamBold}, orb)
-
--- ===== TOASTS =====
-local toastHolder = new("Frame", {Position = UDim2.new(1,-14,0,70), AnchorPoint = Vector2.new(1,0),
-	Size = UDim2.new(0,270,0,360), BackgroundTransparency = 1, ZIndex = 100}, gui)
-new("UIListLayout", {Padding = UDim.new(0,8), SortOrder = Enum.SortOrder.LayoutOrder,
-	HorizontalAlignment = Enum.HorizontalAlignment.Right}, toastHolder)
-local toasts = {}
+-- Cursor preview
+local cursorDot = Instance.new("Frame")
+cursorDot.Size = UDim2.new(0, S.size, 0, S.size)
+cursorDot.BackgroundColor3 = S.color; cursorDot.BackgroundTransparency = 0.5
+cursorDot.BorderSizePixel = 0; cursorDot.ZIndex = 20; cursorDot.Visible = false
+cursorDot.Parent = canvasFrame; corner(cursorDot, 999)
+stroke(cursorDot, T.white, 1.5, 0)
 
 -- ============================================================
--- TIỆN ÍCH GIAO DIỆN
+-- ZOOM
 -- ============================================================
-setStatus = function(text, mode)
-	statusLbl.Text = text
-	statusDot.BackgroundColor3 = ({play=C.success, warn=C.warning, err=C.danger, info=C.info})[mode] or C.faint
+local function setZoom(z)
+    S.zoom = math.clamp(z, ZOOM_MIN, ZOOM_MAX)
+    local w, h = CANVAS_W * S.zoom, CANVAS_H * S.zoom
+    local tw = TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+    TweenService:Create(canvasFrame, tw, {Size = UDim2.new(0,w,0,h), Position = UDim2.new(0.5,-w/2,0.5,-h/2)}):Play()
+    TweenService:Create(checker, tw, {Size = UDim2.new(0,w,0,h), Position = UDim2.new(0.5,-w/2,0.5,-h/2)}):Play()
+    refreshHint()
 end
 
-toast = function(text, kind, icon)
-	if not gui.Parent then return end
-	local col = ({success=C.success, danger=C.danger, warning=C.warning, info=C.info})[kind or "info"] or C.info
-	if #toasts >= 4 then
-		local old = table.remove(toasts, 1)
-		if old and old.Parent then old:Destroy() end
-	end
-	local wrap = new("Frame", {Size = UDim2.new(1,0,0,46), BackgroundTransparency = 1}, toastHolder)
-	local card = new("CanvasGroup", {Size = UDim2.new(1,0,1,0), Position = UDim2.new(0,24,0,0),
-		BackgroundColor3 = C.surface2, GroupTransparency = 1, BorderSizePixel = 0}, wrap)
-	corner(card, 10); stroke(card, col, 0.45, 1)
-	local bar = new("Frame", {Size = UDim2.new(0,4,1,-14), Position = UDim2.new(0,8,0,7),
-		BackgroundColor3 = col, BorderSizePixel = 0}, card)
-	corner(bar, 2)
-	lbl({Position = UDim2.new(0,20,0,0), Size = UDim2.new(0,24,1,0), Text = icon or "ℹ️",
-		TextColor3 = C.text, TextSize = 14}, card)
-	lbl({Position = UDim2.new(0,48,0,0), Size = UDim2.new(1,-58,1,0), Text = text, TextColor3 = C.text,
-		TextSize = 11, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left}, card)
-	table.insert(toasts, wrap)
-	TweenService:Create(card, TweenInfo.new(0.3, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
-		{Position = UDim2.new(0,0,0,0), GroupTransparency = 0}):Play()
-	task.delay(2.6, function()
-		if not wrap.Parent then return end
-		TweenService:Create(card, TweenInfo.new(0.25), {GroupTransparency = 1, Position = UDim2.new(0,24,0,0)}):Play()
-		TweenService:Create(wrap, TweenInfo.new(0.25), {Size = UDim2.new(1,0,0,0)}):Play()
-		task.delay(0.3, function()
-			for i, v in ipairs(toasts) do if v == wrap then table.remove(toasts, i) break end end
-			if wrap.Parent then wrap:Destroy() end
-		end)
-	end)
+-- ============================================================
+-- LAYERS PANEL
+-- ============================================================
+local layerPanel = Instance.new("Frame")
+layerPanel.Size = UDim2.new(0, 142, 0, 132); layerPanel.Position = UDim2.new(0,6,1,-142)
+layerPanel.BackgroundColor3 = T.bg1; layerPanel.BackgroundTransparency = 0.08
+layerPanel.BorderSizePixel = 0; layerPanel.ZIndex = 15; layerPanel.Parent = canvasArea
+corner(layerPanel, 12); stroke(layerPanel, T.line, 1, 0.3)
+local lhdr = label(layerPanel, "LAYERS", 11, Enum.Font.GothamBold, T.txt3, Enum.TextXAlignment.Center)
+lhdr.Size = UDim2.new(1,0,0,22); lhdr.Position = UDim2.new(0,0,0,4); lhdr.ZIndex = 16
+local layerBtns = {}
+for i = 1, 3 do
+    local lb = Instance.new("TextButton")
+    lb.Size = UDim2.new(1,-10,0,28); lb.Position = UDim2.new(0,5,0,24+(i-1)*32)
+    lb.BackgroundColor3 = i == S.activeLayer and T.acc or T.bg2
+    lb.BackgroundTransparency = i == S.activeLayer and 0.1 or 0.3
+    lb.Text = "Layer "..i.." "..(S.layerVisible[i] and "👁" or "✕")
+    lb.TextColor3 = T.txt; lb.TextSize = 12; lb.Font = Enum.Font.GothamMedium
+    lb.BorderSizePixel = 0; lb.ZIndex = 16; lb.Parent = layerPanel; corner(lb, 7)
+    layerBtns[i] = lb
+    lb.MouseButton1Click:Connect(function()
+        S.activeLayer = i
+        for j, b in ipairs(layerBtns) do
+            tween(b, {BackgroundColor3 = j==i and T.acc or T.bg2, BackgroundTransparency = j==i and 0.1 or 0.3}, 0.2)
+        end
+    end)
+    lb.MouseButton2Click:Connect(function()
+        S.layerVisible[i] = not S.layerVisible[i]
+        layers[i].Visible = S.layerVisible[i]
+        lb.Text = "Layer "..i.." "..(S.layerVisible[i] and "👁" or "✕")
+    end)
 end
 
-updateStats = function()
-	local counts = {0,0,0}
-	for _, st in ipairs(strokes) do counts[st.layer] = counts[st.layer] + 1 end
-	for _, r in ipairs(layerRows) do r.count.Text = counts[r.idx] .. " nét" end
-	statLbl.Text = string.format("%d nét • %d/%d điểm • ×%d", #strokes, dotCount, MAX_DOTS, S.symmetry)
-	symLbl.Text = string.format("%d × %d  •  %d%%", CW, CH, math.floor(S.zoom*100+0.5))
-	zoomLbl.Text = math.floor(S.zoom*100+0.5) .. "%"
+-- ============================================================
+-- STATUS BAR
+-- ============================================================
+local statusBar = Instance.new("Frame")
+statusBar.Size = UDim2.new(1,-20,0,44); statusBar.Position = UDim2.new(0,10,1,-52)
+statusBar.BackgroundColor3 = T.bg1; statusBar.BackgroundTransparency = 0.15
+statusBar.BorderSizePixel = 0; statusBar.ZIndex = 10; statusBar.Parent = root
+corner(statusBar, 12); stroke(statusBar, T.line, 1, 0.5)
+
+local statusLbl = label(statusBar, "✨ Drawing Studio v5.0 • Ready", 12, Enum.Font.Gotham, T.txt2)
+statusLbl.Size = UDim2.new(1,-230,1,0); statusLbl.Position = UDim2.new(0,16,0,0); statusLbl.ZIndex = 11
+local statLbl = label(statusBar, "0 dots", 12, Enum.Font.GothamMedium, T.txt3, Enum.TextXAlignment.Center)
+statLbl.Size = UDim2.new(0,120,1,0); statLbl.Position = UDim2.new(1,-216,0,0); statLbl.ZIndex = 11
+
+local clearBtn = Instance.new("TextButton")
+clearBtn.Size = UDim2.new(0,100,0,32); clearBtn.Position = UDim2.new(1,-110,0.5,-16)
+clearBtn.BackgroundColor3 = T.err; clearBtn.Text = "🗑 CLEAR"
+clearBtn.TextColor3 = T.white; clearBtn.TextSize = 13; clearBtn.Font = Enum.Font.GothamBold
+clearBtn.BorderSizePixel = 0; clearBtn.ZIndex = 12; clearBtn.Parent = statusBar; corner(clearBtn, 10)
+hover(clearBtn)
+
+local function setStatus(msg, col)
+    statusLbl.Text = msg; statusLbl.TextColor3 = col or T.txt2
+end
+local function refreshStats()
+    statLbl.Text = S.strokeCount .. " strokes • " .. S.dotCount .. " dots"
 end
 
-updateToolUI = function()
-	for id, t in pairs(toolBtns) do
-		local active = id == S.tool
-		t.btn.BackgroundColor3 = active and C.white or C.surface2
-		t.stroke.Color = active and T().a or C.stroke
-		t.stroke.Transparency = active and 0.05 or 0.8
-		local g = t.btn:FindFirstChildOfClass("UIGradient")
-		if active and not g then grad(t.btn, 45)
-		elseif not active and g then g:Destroy() end
-		t.btn.TextColor3 = C.white
-	end
-	mirrorChip.Text = S.mirror and "🪞 Gương: BẬT" or "🪞 Gương: TẮT"
-	mirrorChip.TextColor3 = S.mirror and T().a or C.dim
-	mirrorStroke.Color = S.mirror and T().a or C.stroke
-	mirrorStroke.Transparency = S.mirror and 0.15 or 0.8
-	gridChip.Text = S.grid and "# Lưới: BẬT" or "# Lưới: TẮT"
-	gridChip.TextColor3 = S.grid and T().a or C.dim
-	gridStroke.Color = S.grid and T().a or C.stroke
-	gridStroke.Transparency = S.grid and 0.15 or 0.8
-	panBtn.BackgroundColor3 = S.panMode and T().a or C.surface2
-	panBtn.TextColor3 = S.panMode and C.white or C.dim
-	cursorStroke.Color = S.tool == "eraser" and C.danger or S.color
+-- ============================================================
+-- HISTORY
+-- ============================================================
+local function countDots()
+    local n = 0
+    for li = 1, 3 do
+        for _, ch in ipairs(layers[li]:GetChildren()) do
+            if ch:IsA("Frame") then n += 1 end
+        end
+    end
+    S.dotCount = n
+    refreshStats()
 end
 
-updateLayerUI = function()
-	for _, r in ipairs(layerRows) do
-		local active = r.idx == S.activeLayer
-		r.stroke.Color = active and T().a or C.stroke
-		r.stroke.Transparency = active and 0.1 or 0.8
-		r.name.TextColor3 = active and T().a or C.text
-		r.eye.Text = S.layerVisible[r.idx] and "👁" or "🚫"
-		r.eye.TextColor3 = S.layerVisible[r.idx] and C.text or C.faint
-		layers[r.idx].Visible = S.layerVisible[r.idx]
-		layers[r.idx].GroupTransparency = 1 - S.layerOpacity[r.idx]
-		r.op.sync()
-	end
+local function captureSnapshot()
+    local snap = {}
+    for li = 1, 3 do
+        snap[li] = {}
+        for _, ch in ipairs(layers[li]:GetChildren()) do
+            if ch:IsA("Frame") then
+                table.insert(snap[li], {
+                    Size = ch.Size, Position = ch.Position,
+                    Color = ch.BackgroundColor3, Trans = ch.BackgroundTransparency,
+                    Glow = ch:FindFirstChildOfClass("UIStroke") ~= nil,
+                })
+            end
+        end
+    end
+    snap.count = S.strokeCount
+    return snap
 end
 
-updateColorUI = function()
-	swatch.BackgroundColor3 = S.color
-	hexLbl.Text = hex(S.color)
-	local lum = 0.299*S.color.R + 0.587*S.color.G + 0.114*S.color.B
-	hexLbl.TextColor3 = lum > 0.6 and Color3.fromRGB(20,20,26) or C.white
-	for _, p in ipairs(palBtns) do
-		local same = math.abs(p.color.R-S.color.R) < 0.01 and math.abs(p.color.G-S.color.G) < 0.01 and math.abs(p.color.B-S.color.B) < 0.01
-		p.stroke.Color = same and T().a or C.stroke
-		p.stroke.Transparency = same and 0 or 0.75
-		p.stroke.Thickness = same and 2 or 1
-	end
-	for _, b in ipairs(bgBtns) do
-		local i = table.find(bgBtns, b)
-		b.stroke.Color = i == S.bgIndex and T().a or C.stroke
-		b.stroke.Transparency = i == S.bgIndex and 0 or 0.7
-	end
-	cursorStroke.Color = S.tool == "eraser" and C.danger or S.color
-	cursorCore.BackgroundColor3 = cursorStroke.Color
-	hueSlider.sync(); satSlider.sync(); valSlider.sync()
-	local satTrack = satSlider and nil
+local function applySnapshot(snap)
+    for li = 1, 3 do
+        for _, ch in ipairs(layers[li]:GetChildren()) do
+            if ch:IsA("Frame") then ch:Destroy() end
+        end
+        for _, d in ipairs(snap[li]) do
+            local f = Instance.new("Frame")
+            f.Size = d.Size; f.Position = d.Position
+            f.BackgroundColor3 = d.Color; f.BackgroundTransparency = d.Trans
+            f.BorderSizePixel = 0; f.ZIndex = 5 + li; f.Parent = layers[li]
+            corner(f, 999)
+            if d.Glow then
+                local gl = Instance.new("UIStroke")
+                gl.Color = d.Color; gl.Thickness = 1.6; gl.Transparency = 0.35; gl.Parent = f
+            end
+        end
+    end
+    S.strokeCount = snap.count
+    countDots()
 end
 
-setColor = function(c, keepHSV)
-	S.color = c
-	if not keepHSV then
-		local h, s, v = Color3.toHSV(c)
-		S.h, S.s, S.v = h, s, v
-	end
-	updateColorUI()
-	local satRow = RP:FindFirstChildOfClass("Frame")
-	schedulePreview()
+local function pushHistory()
+    for i = S.histIdx + 1, #S.history do S.history[i] = nil end
+    table.insert(S.history, captureSnapshot())
+    S.histIdx = #S.history
+    if #S.history > MAX_HISTORY then
+        table.remove(S.history, 1); S.histIdx -= 1
+    end
 end
 
--- ===== XEM TRƯỚC NÉT =====
-renderPreview = function()
-	for _, ch in ipairs(previewBox:GetChildren()) do
-		if ch:IsA("Frame") then ch:Destroy() end
-	end
-	local w, h = 176, 74
-	local n = 26
-	local spacing = math.max(3, S.spacing)
-	for i = 0, n do
-		local t = i/n
-		local x = 12 + t*(w-24)
-		local y = h/2 + math.sin(t*math.pi*2)*16
-		local r = math.max(1, S.size/2) * (S.tool == "pencil" and 0.45 or S.tool == "marker" and 1.4 or 1)
-		r = math.min(r, 20)
-		local op = S.opacity * (S.tool == "marker" and 0.6 or 1)
-		if S.softness > 0.15 then
-			local halo = new("Frame", {
-				Size = UDim2.new(0, r*2*(1+0.6*S.softness), 0, r*2*(1+0.6*S.softness)),
-				Position = UDim2.new(0, x - r*(1+0.6*S.softness), 0, y - r*(1+0.6*S.softness)),
-				BackgroundColor3 = S.color, BackgroundTransparency = 1 - op*0.3, BorderSizePixel = 0,
-			}, previewBox)
-			corner(halo, 999)
-		end
-		local d = new("Frame", {Size = UDim2.new(0,r*2,0,r*2), Position = UDim2.new(0,x-r,0,y-r),
-			BackgroundColor3 = S.tool == "eraser" and Color3.fromRGB(220,220,226) or S.color,
-			BackgroundTransparency = 1 - op, BorderSizePixel = 0}, previewBox)
-		corner(d, 999)
-	end
-end
-schedulePreview = function()
-	previewToken += 1
-	local tk = previewToken
-	task.delay(0.06, function()
-		if tk == previewToken and gui.Parent then renderPreview() end
-	end)
-end
-
--- ===== ENGINE NÉT VẼ =====
-local function rawDot(st, x, y, r, col, trans)
-	if st.preview then
-		if #st.frames > 1400 then return end
-	elseif dotCount >= MAX_DOTS then
-		if not budgetWarned then
-			budgetWarned = true
-			setStatus("Đã chạm giới hạn điểm — xóa bớt nét để vẽ tiếp", "warn")
-		end
-		return
-	end
-	local parent = st.preview and previewLayer or layers[st.layer]
-	if st.softness > 0.15 and not st.preview then
-		local hr = r * (1 + 0.6*st.softness)
-		local halo = new("Frame", {Size = UDim2.new(0,hr*2,0,hr*2), Position = UDim2.new(0,x-hr,0,y-hr),
-			BackgroundColor3 = col, BackgroundTransparency = 1 - (1-trans)*0.3, BorderSizePixel = 0}, parent)
-		corner(halo, 999)
-		table.insert(st.frames, halo)
-		if not st.preview then dotCount += 1 end
-	end
-	local d = new("Frame", {Size = UDim2.new(0,r*2,0,r*2), Position = UDim2.new(0,x-r,0,y-r),
-		BackgroundColor3 = col, BackgroundTransparency = trans, BorderSizePixel = 0}, parent)
-	corner(d, 999)
-	table.insert(st.frames, d)
-	if not st.preview then dotCount += 1 end
-	st.dots += 1
-end
-
-local function emitPoint(st, x, y)
-	local r = st.size/2
-	local col, trans = st.color, 1 - st.opacity
-	if st.tool == "pencil" then r = math.max(0.6, r*0.45)
-	elseif st.tool == "marker" then r = r*1.45; trans = 1 - st.opacity*0.6
-	elseif st.tool == "spray" then
-		local rng = Random.new(st.seed + math.floor(x*13 + y*7))
-		for _ = 1, st.spray do
-			local ox = rng:NextNumber(-st.size, st.size)
-			local oy = rng:NextNumber(-st.size, st.size)
-			if ox*ox + oy*oy <= st.size*st.size then
-				local sr = rng:NextNumber(0.6, math.max(1.2, st.size*0.18))
-				local so = rng:NextNumber(0.25, 0.8) * st.opacity
-				local n = st.symmetry
-				for k = 0, n-1 do
-					local ang = k*2*math.pi/n
-					local dx, dy = (x+ox)-CW/2, (y+oy)-CH/2
-					local rx = CW/2 + dx*math.cos(ang) - dy*math.sin(ang)
-					local ry = CH/2 + dx*math.sin(ang) + dy*math.cos(ang)
-					rawDot(st, rx, ry, sr, col, 1-so)
-					if st.mirror then rawDot(st, CW-rx, ry, sr, col, 1-so) end
-				end
-			end
-		end
-		return
-	end
-	local n = st.symmetry
-	for k = 0, n-1 do
-		local ang = k*2*math.pi/n
-		local dx, dy = x-CW/2, y-CH/2
-		local rx = CW/2 + dx*math.cos(ang) - dy*math.sin(ang)
-		local ry = CH/2 + dx*math.sin(ang) + dy*math.cos(ang)
-		rawDot(st, rx, ry, r, col, trans)
-		if st.mirror then rawDot(st, CW-rx, ry, r, col, trans) end
-	end
-end
-
-local function emitSegment(st, ax, ay, bx, by, skipFirst)
-	local dx, dy = bx-ax, by-ay
-	local dist = math.sqrt(dx*dx + dy*dy)
-	local step = math.max(1.5, st.spacing)
-	local steps = math.min(400, math.max(1, math.ceil(dist/step)))
-	for i = (skipFirst and 1 or 0), steps do
-		local t = i/steps
-		emitPoint(st, ax + dx*t, ay + dy*t)
-	end
-end
-
-local function shapePoints(st)
-	local p = st.points
-	if #p < 2 then return p end
-	local a, b = p[1], p[2]
-	if st.tool == "line" then
-		return {a, b}
-	elseif st.tool == "rect" then
-		return {a, {x=b.x, y=a.y}, b, {x=a.x, y=b.y}, a}
-	elseif st.tool == "ellipse" then
-		local cx, cy = (a.x+b.x)/2, (a.y+b.y)/2
-		local rx, ry = math.abs(b.x-a.x)/2, math.abs(b.y-a.y)/2
-		local pts = {}
-		for i = 0, 72 do
-			local ang = i/72*2*math.pi
-			table.insert(pts, {x = cx + math.cos(ang)*rx, y = cy + math.sin(ang)*ry})
-		end
-		return pts
-	end
-	return p
-end
-
-renderStroke = function(st, fromIdx)
-	st.frames = st.frames or {}
-	st.dots = 0
-	if st.tool == "fill" then
-		local parent = st.preview and previewLayer or layers[st.layer]
-		local f = new("Frame", {Size = UDim2.new(1,0,1,0), BackgroundColor3 = st.color,
-			BackgroundTransparency = 1 - st.opacity, BorderSizePixel = 0}, parent)
-		table.insert(st.frames, f)
-		if not st.preview then dotCount += 1 end
-		st.dots = 1
-		return
-	end
-	if st.tool == "line" or st.tool == "rect" or st.tool == "ellipse" then
-		local pts = shapePoints(st)
-		for i = 1, #pts-1 do
-			emitSegment(st, pts[i].x, pts[i].y, pts[i+1].x, pts[i+1].y, i > 1)
-		end
-		return
-	end
-	local start = math.max(1, fromIdx or 1)
-	if start == 1 and st.points[1] then
-		emitPoint(st, st.points[1].x, st.points[1].y)
-	end
-	for i = math.max(2, start), #st.points do
-		local a, b = st.points[i-1], st.points[i]
-		emitSegment(st, a.x, a.y, b.x, b.y, true)
-	end
-end
-
-attachStroke = function(st)
-	st.frames = {}
-	st.dots = 0
-	table.insert(strokes, st)
-	renderStroke(st, 1)
-end
-
-detachStroke = function(st)
-	for _, f in ipairs(st.frames or {}) do
-		if f.Parent then f:Destroy() end
-	end
-	dotCount = math.max(0, dotCount - (st.dots or 0))
-	st.frames = {}
-	st.dots = 0
-	for i, s in ipairs(strokes) do
-		if s == st then table.remove(strokes, i) break end
-	end
-end
-
-pushAction = function(act)
-	for i = #actions, histIdx+1, -1 do actions[i] = nil end
-	table.insert(actions, act)
-	histIdx = #actions
-	if #actions > 80 then
-		table.remove(actions, 1)
-		histIdx -= 1
-	end
-end
-
-undo = function()
-	if histIdx < 1 then toast("Không có gì để hoàn tác", "warning", "↩") return end
-	local act = actions[histIdx]
-	histIdx -= 1
-	if act.kind == "add" then
-		detachStroke(act.stroke)
-	elseif act.kind == "remove" then
-		for _, st in ipairs(act.list) do attachStroke(st) end
-	end
-	updateStats()
-	setStatus("↩ Hoàn tác (" .. histIdx .. "/" .. #actions .. ")", "warn")
-end
-
-redo = function()
-	if histIdx >= #actions then toast("Không có gì để làm lại", "warning", "↪") return end
-	histIdx += 1
-	local act = actions[histIdx]
-	if act.kind == "add" then
-		attachStroke(act.stroke)
-	elseif act.kind == "remove" then
-		for _, st in ipairs(act.list) do detachStroke(st) end
-	end
-	updateStats()
-	setStatus("↪ Làm lại (" .. histIdx .. "/" .. #actions .. ")", "play")
-end
-
--- ===== TỌA ĐỘ =====
-local function paperScaleFactor()
-	return paper.AbsoluteSize.X / CW
-end
-local function inPaper(pos)
-	local ap, as = paper.AbsolutePosition, paper.AbsoluteSize
-	return pos.X >= ap.X and pos.X <= ap.X+as.X and pos.Y >= ap.Y and pos.Y <= ap.Y+as.Y
+-- ============================================================
+-- DRAWING ENGINE
+-- ============================================================
+local function inCanvas(pos)
+    local p, sz = canvasFrame.AbsolutePosition, canvasFrame.AbsoluteSize
+    return pos.X >= p.X and pos.X <= p.X + sz.X and pos.Y >= p.Y and pos.Y <= p.Y + sz.Y
 end
 local function toCanvas(pos)
-	local k = paperScaleFactor()
-	local ap = paper.AbsolutePosition
-	return Vector2.new((pos.X-ap.X)/k, (pos.Y-ap.Y)/k)
+    local p = canvasFrame.AbsolutePosition
+    return Vector2.new((pos.X - p.X) / S.zoom, (pos.Y - p.Y) / S.zoom)
+end
+local function curColor()
+    if S.rainbow then
+        S.hue = (S.hue + 0.015) % 1
+        return Color3.fromHSV(S.hue, 0.85, 1)
+    end
+    return S.color
+end
+local function mirrorX(x)
+    return S.mirror and (CANVAS_W - x) or x
 end
 
--- ===== CÔNG CỤ TƯƠNG TÁC =====
-eraseAt = function(cp, collected)
-	local r = math.max(4, S.size/2)
-	for i = #strokes, 1, -1 do
-		local st = strokes[i]
-		if st.layer == S.activeLayer and S.layerVisible[st.layer] then
-			local hit = false
-			if st.tool == "fill" then
-				hit = true
-			else
-				for _, p in ipairs(st.points) do
-					local dx, dy = p.x-cp.X, p.y-cp.Y
-					if dx*dx + dy*dy <= (r + st.size)*(r + st.size) then hit = true break end
-				end
-			end
-			if hit then
-				table.insert(collected, st)
-				detachStroke(st)
-			end
-		end
-	end
+local function spawnDot(layer, cx, cy, r, color, trans)
+    cx = mirrorX(cx)
+    local f = Instance.new("Frame")
+    f.Size = UDim2.new(0, r*2, 0, r*2)
+    f.Position = UDim2.new(0, cx - r, 0, cy - r)
+    f.BackgroundColor3 = color; f.BackgroundTransparency = trans
+    f.BorderSizePixel = 0; f.ZIndex = 5 + layer; f.Parent = layers[layer]
+    corner(f, 999)
+    if S.glow then
+        local gl = Instance.new("UIStroke")
+        gl.Color = color; gl.Thickness = 1.6; gl.Transparency = 0.35; gl.Parent = f
+    end
+    S.dotCount += 1
 end
 
-pickColor = function(cp)
-	for i = #strokes, 1, -1 do
-		local st = strokes[i]
-		if S.layerVisible[st.layer] then
-			for _, p in ipairs(st.points) do
-				local dx, dy = p.x-cp.X, p.y-cp.Y
-				if dx*dx + dy*dy <= (st.size+4)*(st.size+4) then
-					setColor(st.color, false)
-					toast("Đã hút màu " .. hex(st.color), "info", "🎯")
-					return
-				end
-			end
-			if st.tool == "fill" then
-				setColor(st.color, false)
-				toast("Đã hút màu " .. hex(st.color), "info", "🎯")
-				return
-			end
-		end
-	end
-	toast("Không có nét nào ở điểm này", "warning", "🎯")
+local function interpolateDots(layer, from, to, r, col, trans)
+    local dx, dy = to.X - from.X, to.Y - from.Y
+    local dist = math.sqrt(dx*dx + dy*dy)
+    local steps = math.clamp(math.floor(dist / math.max(1, r * 0.4)), 1, 80)
+    for i = 0, steps do
+        local t = i / steps
+        spawnDot(layer, from.X + dx*t, from.Y + dy*t, r, col or curColor(), trans or (1 - S.opacity))
+    end
 end
 
-local function newStroke(tool, pts)
-	return {
-		tool = tool, layer = S.activeLayer, color = S.color, size = S.size,
-		opacity = S.opacity, softness = S.softness, spacing = S.spacing, spray = S.spray,
-		symmetry = S.symmetry, mirror = S.mirror, seed = math.random(1, 999999),
-		points = pts, frames = {}, dots = 0,
-	}
+local function pickColorAt(cp)
+    for li = 3, 1, -1 do
+        if S.layerVisible[li] then
+            local children = layers[li]:GetChildren()
+            for i = #children, 1, -1 do
+                local ch = children[i]
+                if ch:IsA("Frame") then
+                    local x, y = ch.Position.X.Offset, ch.Position.Y.Offset
+                    local w, h = ch.Size.X.Offset, ch.Size.Y.Offset
+                    if cp.X >= x and cp.X <= x + w and cp.Y >= y and cp.Y <= y + h then
+                        return ch.BackgroundColor3
+                    end
+                end
+            end
+        end
+    end
+    return nil
 end
 
-local function pushRecent(c)
-	for i, v in ipairs(recent) do
-		if v == c then table.remove(recent, i) break end
-	end
-	table.insert(recent, 1, c)
-	if #recent > 8 then table.remove(recent) end
-	for _, ch in ipairs(recentRow:GetChildren()) do
-		if ch:IsA("TextButton") then ch:Destroy() end
-	end
-	for i, col in ipairs(recent) do
-		local b = btn({Size = UDim2.new(0,20,0,20), Position = UDim2.new(0,(i-1)*22,0,0),
-			BackgroundColor3 = col, Text = ""}, recentRow)
-		corner(b, 5); stroke(b, C.stroke, 0.6)
-		b.MouseButton1Click:Connect(function() setColor(col, false) end)
-	end
+local function drawAt(pos)
+    if S.fillDone then return end
+    if not inCanvas(pos) then return end
+    local cp = toCanvas(pos)
+    local layer, trans, r = S.activeLayer, 1 - S.opacity, S.size / 2
+
+    if S.tool == "picker" then
+        local c = pickColorAt(cp)
+        if c then
+            S.color = c
+            rgb.r = math.floor(c.R*255); rgb.g = math.floor(c.G*255); rgb.b = math.floor(c.B*255)
+            for k, bar in pairs(rgbBars) do bar.fill.Size = UDim2.new(rgb[k]/255, 0, 1, 0) end
+            tween(preview, {BackgroundColor3 = c}, 0.2)
+            previewLbl.Text = hexColor(c)
+            setStatus("💧 Picked " .. hexColor(c), T.acc)
+        end
+        S.fillDone = true
+        return
+    end
+
+    if S.tool == "fill" then
+        local fill = Instance.new("Frame")
+        fill.Size = UDim2.new(1,0,1,0)
+        fill.BackgroundColor3 = curColor()
+        fill.BackgroundTransparency = trans
+        fill.BorderSizePixel = 0; fill.ZIndex = 5 + layer; fill.Parent = layers[layer]
+        S.fillDone = true
+        S.strokeCount += 1
+        return
+    end
+
+    if S.tool == "spray" then
+        for _ = 1, SPRAY_PARTICLES do
+            local ox = math.random(-S.size, S.size)
+            local oy = math.random(-S.size, S.size)
+            local sr = math.random(1, math.max(2, math.floor(r*0.5)))
+            spawnDot(layer, cp.X + ox, cp.Y + oy, sr, curColor(), math.random(40,80)/100)
+        end
+    else
+        local r2, t2 = r, trans
+        if S.tool == "pencil" then r2 = math.max(1, r * 0.5)
+        elseif S.tool == "marker" then r2 = r * 1.6; t2 = math.min(1, trans + 0.35)
+        elseif S.tool == "eraser" then r2 = r * 1.2; t2 = 0 end
+        local col = (S.tool == "eraser") and T.white or curColor()
+        if S.lastPos then interpolateDots(layer, S.lastPos, cp, r2, col, t2)
+        else spawnDot(layer, cp.X, cp.Y, r2, col, t2) end
+    end
+
+    S.lastPos = cp
+    S.strokeCount += 1
+    refreshStats()
 end
 
-local function clearPreviewLayer()
-	for _, ch in ipairs(previewLayer:GetChildren()) do
-		if ch:IsA("Frame") then ch:Destroy() end
-	end
+-- Line tool
+local lineStart, linePreview = nil, nil
+
+local function beginDraw(pos)
+    if not inCanvas(pos) then return false end
+    S.drawing = true; S.lastPos = nil; S.fillDone = false
+    if S.tool == "line" then
+        lineStart = toCanvas(pos)
+        linePreview = Instance.new("Frame")
+        linePreview.BackgroundColor3 = curColor()
+        linePreview.BackgroundTransparency = 1 - S.opacity
+        linePreview.BorderSizePixel = 0; linePreview.ZIndex = 18
+        linePreview.Size = UDim2.new(0, S.size, 0, S.size)
+        linePreview.Parent = canvasFrame; corner(linePreview, 999)
+    else
+        drawAt(pos)
+    end
+    return true
 end
 
-local function shiftAdjust(a, b, tool)
-	if not (UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsKeyDown(Enum.KeyCode.RightShift)) then
-		return b
-	end
-	if tool == "line" then
-		local dx, dy = b.x-a.x, b.y-a.y
-		local ang = math.atan2(dy, dx)
-		local snap = math.floor(ang/(math.pi/4) + 0.5) * (math.pi/4)
-		local len = math.sqrt(dx*dx + dy*dy)
-		return {x = a.x + math.cos(snap)*len, y = a.y + math.sin(snap)*len}
-	else
-		local dx, dy = b.x-a.x, b.y-a.y
-		local m = math.min(math.abs(dx), math.abs(dy))
-		return {x = a.x + (dx >= 0 and m or -m), y = a.y + (dy >= 0 and m or -m)}
-	end
+local function continueDraw(pos)
+    if not S.drawing or S.fillDone then return end
+    if S.tool == "line" and lineStart and linePreview then
+        local cp = toCanvas(pos)
+        local dx, dy = cp.X - lineStart.X, cp.Y - lineStart.Y
+        local len = math.sqrt(dx*dx + dy*dy)
+        linePreview.Size = UDim2.new(0, math.max(S.size, len), 0, S.size)
+        linePreview.Position = UDim2.new(0, lineStart.X, 0, lineStart.Y - S.size/2)
+        linePreview.Rotation = math.deg(math.atan2(dy, dx))
+    else
+        drawAt(pos)
+    end
 end
 
-beginStroke = function(pos)
-	if not inPaper(pos) then return end
-	local cp = toCanvas(pos)
-	if S.tool == "picker" then pickColor(cp); return end
-	if S.tool == "fill" then
-		local st = newStroke("fill", {{x=cp.X, y=cp.Y}})
-		attachStroke(st)
-		pushAction({kind="add", stroke=st})
-		pushRecent(S.color)
-		updateStats()
-		setStatus("🪣 Đã tô nền layer " .. S.activeLayer, "play")
-		return
-	end
-	drawing = true
-	budgetWarned = false
-	if S.tool == "eraser" then
-		curStroke = {eraser = true, collected = {}}
-		eraseAt(cp, curStroke.collected)
-		updateStats()
-		return
-	end
-	if S.tool == "line" or S.tool == "rect" or S.tool == "ellipse" then
-		shapeStart = {x=cp.X, y=cp.Y}
-		shapeRaw = {x=cp.X, y=cp.Y}
-		curStroke = newStroke(S.tool, {shapeStart, shapeRaw})
-		curStroke.preview = true
-		curStroke.frames = {}
-		renderStroke(curStroke, 1)
-		return
-	end
-	curStroke = newStroke(S.tool, {{x=cp.X, y=cp.Y}})
-	table.insert(strokes, curStroke)
-	renderStroke(curStroke, 1)
+local function endDraw(pos)
+    if not S.drawing then return end
+    if S.tool == "line" and lineStart then
+        local cp = toCanvas(pos)
+        local dx, dy = cp.X - lineStart.X, cp.Y - lineStart.Y
+        local len = math.sqrt(dx*dx + dy*dy)
+        if linePreview then
+            linePreview.Size = UDim2.new(0, math.max(S.size, len), 0, S.size)
+            linePreview.Position = UDim2.new(0, lineStart.X, 0, lineStart.Y - S.size/2)
+            linePreview.Rotation = math.deg(math.atan2(dy, dx))
+            linePreview.ZIndex = 5 + S.activeLayer
+            linePreview.Parent = layers[S.activeLayer]
+            linePreview = nil
+        end
+        if S.mirror and len > 0 then
+            local mx = CANVAS_W - lineStart.X
+            local m = Instance.new("Frame")
+            m.Size = UDim2.new(0, math.max(S.size, len), 0, S.size)
+            m.Position = UDim2.new(0, mx - (dx < 0 and len or 0) , 0, lineStart.Y - S.size/2)
+            m.Rotation = math.deg(math.atan2(-dy, dx))
+            m.BackgroundColor3 = linePreview and linePreview.BackgroundColor3 or S.color
+            m.BackgroundTransparency = 1 - S.opacity
+            m.BorderSizePixel = 0; m.ZIndex = 5 + S.activeLayer
+            m.Parent = layers[S.activeLayer]; corner(m, 999)
+        end
+        lineStart = nil
+        S.strokeCount += 1
+    end
+    S.drawing = false; S.lastPos = nil
+    pushHistory()
+    refreshStats()
+    setStatus("💾 Saved • " .. S.strokeCount .. " strokes", T.ok)
+    task.delay(2, function()
+        setStatus("✨ Drawing Studio v5.0 • Ready", T.txt2)
+    end)
 end
 
-continueStroke = function(pos)
-	if not drawing or not curStroke then return end
-	local cp = toCanvas(pos)
-	if curStroke.eraser then
-		eraseAt(cp, curStroke.collected)
-		updateStats()
-		return
-	end
-	if curStroke.preview then
-		shapeRaw = {x=cp.X, y=cp.Y}
-		local now = os.clock()
-		if now - lastPreview < 0.045 then return end
-		lastPreview = now
-		clearPreviewLayer()
-		curStroke.points = {shapeStart, shiftAdjust(shapeStart, shapeRaw, curStroke.tool)}
-		curStroke.frames = {}
-		curStroke.dots = 0
-		curStroke.spacing = math.max(S.spacing, 7)
-		renderStroke(curStroke, 1)
-		return
-	end
-	local last = curStroke.points[#curStroke.points]
-	local dx, dy = cp.X-last.x, cp.Y-last.y
-	if dx*dx + dy*dy < math.max(1, S.spacing*0.5)^2 then return end
-	table.insert(curStroke.points, {x=cp.X, y=cp.Y})
-	renderStroke(curStroke, #curStroke.points)
-end
-
-endStroke = function()
-	if not drawing then return end
-	drawing = false
-	if curStroke and curStroke.eraser then
-		if #curStroke.collected > 0 then
-			pushAction({kind="remove", list=curStroke.collected})
-			toast("🧽 Đã xóa " .. #curStroke.collected .. " nét", "info", "🧽")
-		end
-		curStroke = nil
-		updateStats()
-		return
-	end
-	if curStroke and curStroke.preview then
-		clearPreviewLayer()
-		local final = newStroke(curStroke.tool, {shapeStart, shiftAdjust(shapeStart, shapeRaw or shapeStart, curStroke.tool)})
-		attachStroke(final)
-		pushAction({kind="add", stroke=final})
-		pushRecent(S.color)
-		curStroke, shapeStart, shapeRaw = nil, nil, nil
-		updateStats()
-		setStatus("Đã vẽ " .. TOOL_NAME[final.tool] .. " • " .. #strokes .. " nét", "play")
-		return
-	end
-	if curStroke then
-		pushAction({kind="add", stroke=curStroke})
-		pushRecent(S.color)
-		setStatus("Đã vẽ " .. TOOL_NAME[curStroke.tool] .. " • " .. #strokes .. " nét", "play")
-		curStroke = nil
-		updateStats()
-	end
-end
-
--- ===== ZOOM / PAN / NỀN / LƯỚI =====
-setZoom = function(z, anchorPos)
-	local old = S.zoom
-	z = math.clamp(z, 0.25, 3)
-	if anchorPos then
-		local cp = toCanvas(anchorPos)
-		local k = holderScale.Scale
-		local center = viewport.AbsolutePosition + viewport.AbsoluteSize/2
-		S.zoom = z
-		S.panX = (anchorPos.X - center.X)/k - (cp.X - CW/2)*z
-		S.panY = (anchorPos.Y - center.Y)/k - (cp.Y - CH/2)*z
-	else
-		S.zoom = z
-	end
-	S.panX = math.clamp(S.panX, -700, 700)
-	S.panY = math.clamp(S.panY, -700, 700)
-	paperScale.Scale = S.zoom
-	paper.Position = UDim2.new(0.5, S.panX, 0.5, S.panY)
-	updateStats()
-end
-
-applyBg = function()
-	local bd = BG_DEFS[S.bgIndex]
-	paper.BackgroundColor3 = bd.c
-	paper.BackgroundTransparency = bd.trans
-	checker.Visible = bd.trans == 1
-	updateColorUI()
-	setStatus("Nền toan: " .. bd.name, "info")
-end
-
-updateGrid = function()
-	gridLayer.Visible = S.grid
-	updateToolUI()
-end
-
--- ===== DỰ ÁN / XUẤT =====
-serialize = function()
-	local out = {}
-	for _, st in ipairs(strokes) do
-		local pts = {}
-		for _, p in ipairs(st.points) do
-			table.insert(pts, {math.floor(p.x*10+0.5)/10, math.floor(p.y*10+0.5)/10})
-		end
-		table.insert(out, {
-			tool = st.tool, layer = st.layer,
-			color = {math.round(st.color.R*255), math.round(st.color.G*255), math.round(st.color.B*255)},
-			size = st.size, opacity = math.floor(st.opacity*1000)/1000,
-			softness = math.floor(st.softness*1000)/1000, spacing = st.spacing, spray = st.spray,
-			symmetry = st.symmetry, mirror = st.mirror, seed = st.seed, points = pts,
-		})
-	end
-	return out
-end
-
-deserialize = function(data)
-	local out = {}
-	for _, d in ipairs(data) do
-		local pts = {}
-		for _, p in ipairs(d.points) do table.insert(pts, {x = p[1], y = p[2]}) end
-		table.insert(out, {
-			tool = d.tool, layer = d.layer,
-			color = Color3.fromRGB(d.color[1], d.color[2], d.color[3]),
-			size = d.size, opacity = d.opacity, softness = d.softness, spacing = d.spacing,
-			spray = d.spray, symmetry = d.symmetry, mirror = d.mirror, seed = d.seed,
-			points = pts, frames = {}, dots = 0,
-		})
-	end
-	return out
-end
-
-clearAll = function(silent)
-	if #strokes == 0 then
-		if not silent then toast("Toan đang trống", "warning", "🗑") end
-		return
-	end
-	local list = {}
-	for _, st in ipairs(strokes) do table.insert(list, st) end
-	for _, st in ipairs(list) do detachStroke(st) end
-	if not silent then
-		pushAction({kind="remove", list=list})
-		toast("Đã xóa toàn bộ • Ctrl+Z để hoàn tác", "danger", "🗑")
-	end
-	updateStats()
-end
-
-refreshProjects = function()
-	for _, ch in ipairs(projScroll:GetChildren()) do
-		if ch:IsA("Frame") then ch:Destroy() end
-	end
-	projEmpty.Visible = #projects == 0
-	for i, p in ipairs(projects) do
-		local row = new("Frame", {Size = UDim2.new(1,-4,0,44), BackgroundColor3 = C.surface2,
-			BorderSizePixel = 0, LayoutOrder = i}, projScroll)
-		corner(row, 9); stroke(row, C.stroke, 0.75)
-		lbl({Position = UDim2.new(0,10,0,5), Size = UDim2.new(1,-70,0,16), Text = p.name,
-			TextColor3 = C.text, TextSize = 10, Font = Enum.Font.GothamBold,
-			TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd}, row)
-		lbl({Position = UDim2.new(0,10,0,23), Size = UDim2.new(1,-70,0,14),
-			Text = p.count .. " nét • " .. p.time, TextColor3 = C.faint, TextSize = 9,
-			TextXAlignment = Enum.TextXAlignment.Left}, row)
-		local load = btn({Position = UDim2.new(1,-56,0,10), Size = UDim2.new(0,26,0,24),
-			BackgroundColor3 = C.info, Text = "↧", TextColor3 = C.white, TextSize = 12}, row)
-		corner(load, 7)
-		local del = btn({Position = UDim2.new(1,-26,0,10), Size = UDim2.new(0,20,0,24),
-			BackgroundTransparency = 1, Text = "✕", TextColor3 = C.faint, TextSize = 10}, row)
-		load.MouseButton1Click:Connect(function()
-			clearAll(true)
-			for _, st in ipairs(deserialize(p.data)) do attachStroke(st) end
-			actions, histIdx = {}, 0
-			updateStats()
-			drawer.Visible = false
-			toast("Đã nạp: " .. p.name, "success", "📁")
-		end)
-		del.MouseButton1Click:Connect(function()
-			table.remove(projects, i)
-			refreshProjects()
-			toast("Đã xóa dự án", "info", "🗑")
-		end)
-	end
-end
-
-saveProject = function()
-	if #strokes == 0 then toast("Toan trống — hãy vẽ trước khi lưu", "warning", "💾") return end
-	local name = "Bản vẽ " .. os.date("%H:%M:%S")
-	table.insert(projects, 1, {name = name, time = os.date("%H:%M"), count = #strokes, data = serialize()})
-	if #projects > 12 then table.remove(projects) end
-	refreshProjects()
-	docLbl.Text = name .. "  •  480 × 480"
-	toast("💾 Đã lưu: " .. name, "success", "💾")
-end
-
-exportArt = function()
-	if #strokes == 0 then toast("Toan trống — không có gì để xuất", "warning", "📋") return end
-	local parts = {"-- 🎨 PAINT v1 • dữ liệu tác phẩm (" .. #strokes .. " nét)"}
-	for _, d in ipairs(serialize()) do
-		local pts = {}
-		for _, p in ipairs(d.points) do table.insert(pts, "{" .. p[1] .. "," .. p[2] .. "}") end
-		table.insert(parts, string.format(
-			"{tool=%q,layer=%d,color={%d,%d,%d},size=%s,opacity=%s,softness=%s,spacing=%s,spray=%d,symmetry=%d,mirror=%s,seed=%d,points={%s}}",
-			d.tool, d.layer, d.color[1], d.color[2], d.color[3], tostring(d.size), tostring(d.opacity),
-			tostring(d.softness), tostring(d.spacing), d.spray, d.symmetry, tostring(d.mirror), d.seed,
-			table.concat(pts, ",")))
-	end
-	local code = table.concat(parts, "\n")
-	if setclipboard then
-		local ok = pcall(setclipboard, code)
-		if ok then
-			toast("📋 Đã copy " .. #strokes .. " nét (" .. math.floor(#code/1024+0.5) .. " KB)", "success", "📋")
-		else
-			toast("Không ghi được clipboard", "danger", "⚠️")
-		end
-	else
-		toast("Môi trường không hỗ trợ clipboard", "warning", "⚠️")
-	end
-end
-
--- ===== RESET / RANDOM =====
-resetBrush = function()
-	S.size, S.opacity, S.softness, S.spacing, S.spray, S.symmetry, S.mirror = 14, 1, 0.25, 6, 14, 1, false
-	sizeSlider.sync(); opSlider.sync(); softSlider.sync(); spaceSlider.sync()
-	spraySlider.sync(); symSlider.sync()
-	updateToolUI(); updateStats(); schedulePreview()
-	toast("↺ Đã đưa thông số nét về mặc định", "info", "↺")
-end
-
-randomizeBrush = function()
-	S.size = math.random(4, 46)
-	S.opacity = math.random(45, 100)/100
-	S.softness = math.random(0, 90)/100
-	S.spacing = math.random(3, 14)
-	S.spray = math.random(6, 32)
-	S.symmetry = math.random(1, 8)
-	S.mirror = math.random() > 0.5
-	setColor(Color3.fromHSV(math.random(), math.random(55,100)/100, math.random(70,100)/100), false)
-	sizeSlider.sync(); opSlider.sync(); softSlider.sync(); spaceSlider.sync()
-	spraySlider.sync(); symSlider.sync()
-	updateToolUI(); updateStats(); schedulePreview()
-	toast("🎲 Nét ngẫu nhiên • đối xứng ×" .. S.symmetry, "info", "🎲")
-end
-
--- ===== THEME / THU NHỎ / ĐÓNG =====
-applyTheme = function()
-	local t = T()
-	for _, g in ipairs(gradList) do
-		if g.Parent then g.Color = ColorSequence.new(t.a, t.b) end
-	end
-	for _, e in ipairs(solidA) do e.o[e.p] = t.a end
-	rail.ScrollBarImageColor3 = t.a
-	paletteScroll.ScrollBarImageColor3 = t.a
-	projScroll.ScrollBarImageColor3 = t.a
-	updateToolUI(); updateLayerUI(); updateColorUI()
-end
-
-toggleMinimize = function()
-	isMinimized = not isMinimized
-	if isMinimized then
-		local tw = TweenService:Create(main, TweenInfo.new(0.25), {GroupTransparency = 1})
-		tw:Play()
-		tw.Completed:Once(function() if isMinimized then holder.Visible = false; backdrop.Visible = false end end)
-		orb.Visible = true
-		orb.GroupTransparency = 1
-		TweenService:Create(orb, TweenInfo.new(0.3, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {GroupTransparency = 0}):Play()
-	else
-		holder.Visible = true; backdrop.Visible = true
-		TweenService:Create(main, TweenInfo.new(0.3), {GroupTransparency = 0}):Play()
-		local tw = TweenService:Create(orb, TweenInfo.new(0.2), {GroupTransparency = 1})
-		tw:Play()
-		tw.Completed:Once(function() if not isMinimized then orb.Visible = false end end)
-	end
-end
-
-local cleaned = false
-local function cleanup()
-	if cleaned then return end
-	cleaned = true
-	if renderConn then renderConn:Disconnect() end
-	if camConn then camConn:Disconnect() end
-	for _, c in ipairs(uisConns) do pcall(function() c:Disconnect() end) end
-end
-closeApp = function()
-	cleanup()
-	gui:Destroy()
-end
-gui.Destroying:Connect(cleanup)
-
-updateScale = function()
-	local cam = workspace.CurrentCamera
-	if not cam then return end
-	local vp = cam.ViewportSize
-	local s = math.clamp(math.min((vp.X-20)/1080, (vp.Y-20)/680), 0.42, 1)
-	holderScale.Scale = s
-	orbScale.Scale = s
-end
-
--- ===== KÉO THẢ CỬA SỔ / ORB =====
-local function draggable(handle, target, getScale, onClick)
-	local dragging, dragStart, startPos, moved = false, nil, nil, false
-	handle.InputBegan:Connect(function(i)
-		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-			dragging = true; moved = false
-			dragStart = i.Position; startPos = target.Position
-		end
-	end)
-	table.insert(uisConns, UserInputService.InputChanged:Connect(function(i)
-		if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
-			local delta = i.Position - dragStart
-			if delta.Magnitude > 6 then moved = true end
-			local d = delta / getScale()
-			target.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
-		end
-	end))
-	table.insert(uisConns, UserInputService.InputEnded:Connect(function(i)
-		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-			if dragging and not moved and onClick then onClick() end
-			dragging = false
-		end
-	end))
-end
-draggable(header, holder, function() return holderScale.Scale end, nil)
-draggable(orb, orb, function() return orbScale.Scale end, function() if isMinimized then toggleMinimize() end end)
-
--- ===== INPUT VẼ / TRƯỢT / PHÍM =====
-table.insert(uisConns, UserInputService.InputChanged:Connect(function(i)
-	if activeSlider and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
-		activeSlider.setFromX(i.Position.X)
-	end
-end))
-table.insert(uisConns, UserInputService.InputEnded:Connect(function(i)
-	if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-		activeSlider = nil
-	end
-end))
-
-local function updateCursor(pos)
-	if inPaper(pos) and not S.panMode and not panning then
-		local cp = toCanvas(pos)
-		cursorRing.Visible = true
-		local d = math.max(4, S.size * (S.tool == "marker" and 1.45 or S.tool == "pencil" and 0.45 or 1))
-		cursorRing.Size = UDim2.new(0, d, 0, d)
-		cursorRing.Position = UDim2.new(0, cp.X - d/2, 0, cp.Y - d/2)
-	else
-		cursorRing.Visible = false
-	end
-end
-
-table.insert(uisConns, UserInputService.InputBegan:Connect(function(i, gp)
-	if i.UserInputType == Enum.UserInputType.Keyboard then
-		if i.KeyCode == Enum.KeyCode.Space then spaceHeld = true end
-		return
-	end
-	if gp then return end
-	local isTouch = i.UserInputType == Enum.UserInputType.Touch
-	if i.UserInputType == Enum.UserInputType.MouseButton2 or
-		((i.UserInputType == Enum.UserInputType.MouseButton1 or isTouch) and (S.panMode or spaceHeld)) then
-		if inPaper(i.Position) or S.panMode then
-			panning = true
-			panStart = i.Position
-			panOrigin = Vector2.new(S.panX, S.panY)
-			cursorRing.Visible = false
-		end
-		return
-	end
-	if i.UserInputType == Enum.UserInputType.MouseButton1 or isTouch then
-		beginStroke(i.Position)
-		updateCursor(i.Position)
-	end
-end))
-
-table.insert(uisConns, UserInputService.InputChanged:Connect(function(i, gp)
-	if i.UserInputType == Enum.UserInputType.MouseWheel then
-		if inPaper(i.Position) then
-			setZoom(S.zoom * (i.Position.Z > 0 and 1.12 or 0.89), i.Position)
-		end
-		return
-	end
-	if i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch then
-		if panning and panStart then
-			local d = (i.Position - panStart)/holderScale.Scale
-			S.panX = math.clamp(panOrigin.X + d.X, -700, 700)
-			S.panY = math.clamp(panOrigin.Y + d.Y, -700, 700)
-			paper.Position = UDim2.new(0.5, S.panX, 0.5, S.panY)
-			return
-		end
-		updateCursor(i.Position)
-		if not gp then continueStroke(i.Position) end
-	end
-end))
-
-table.insert(uisConns, UserInputService.InputEnded:Connect(function(i)
-	if i.UserInputType == Enum.UserInputType.Keyboard then
-		if i.KeyCode == Enum.KeyCode.Space then spaceHeld = false end
-		return
-	end
-	if i.UserInputType == Enum.UserInputType.MouseButton2 then
-		panning = false; panStart = nil
-		return
-	end
-	if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-		if panning then panning = false; panStart = nil; return end
-		endStroke()
-	end
-end))
-
-local function selectTool(id)
-	S.tool = id
-	updateToolUI()
-	schedulePreview()
-	setStatus(TOOL_NAME[id] .. " đang chọn", "info")
-end
-
-table.insert(uisConns, UserInputService.InputBegan:Connect(function(i, gp)
-	if gp or UserInputService:GetFocusedTextBox() then return end
-	if i.UserInputType ~= Enum.UserInputType.Keyboard then return end
-	local k = i.KeyCode
-	local ctrl = UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.RightControl)
-	if ctrl then
-		if k == Enum.KeyCode.Z then undo()
-		elseif k == Enum.KeyCode.Y then redo()
-		elseif k == Enum.KeyCode.S then saveProject()
-		elseif k == Enum.KeyCode.E then exportArt()
-		elseif k == Enum.KeyCode.G then S.grid = not S.grid; updateGrid()
-		end
-		return
-	end
-	local map = {B="brush", P="pencil", M="marker", S="spray", E="eraser", G="fill", L="line", R="rect", O="ellipse", I="picker"}
-	for key, id in pairs(map) do
-		if k == Enum.KeyCode[key] then selectTool(id) return end
-	end
-	if k == Enum.KeyCode.LeftBracket then
-		S.size = math.max(1, S.size - 2); sizeSlider.sync(); schedulePreview()
-	elseif k == Enum.KeyCode.RightBracket then
-		S.size = math.min(80, S.size + 2); sizeSlider.sync(); schedulePreview()
-	elseif k == Enum.KeyCode.Equals or k == Enum.KeyCode.KeypadPlus then
-		setZoom(S.zoom * 1.15)
-	elseif k == Enum.KeyCode.Minus or k == Enum.KeyCode.KeypadMinus then
-		setZoom(S.zoom * 0.87)
-	elseif k == Enum.KeyCode.Zero then
-		S.panX, S.panY = 0, 0; setZoom(1)
-	elseif k == Enum.KeyCode.X then
-		S.mirror = not S.mirror; updateToolUI(); schedulePreview()
-	elseif k == Enum.KeyCode.H then
-		toggleMinimize()
-	end
-end))
-
--- ===== SỰ KIỆN NÚT =====
-for id, t in pairs(toolBtns) do
-	t.btn.MouseButton1Click:Connect(function() selectTool(id) end)
-end
-for _, r in ipairs(layerRows) do
-	r.name.MouseButton1Click:Connect(function()
-		S.activeLayer = r.idx; updateLayerUI()
-		setStatus("Đang vẽ trên Layer " .. r.idx, "info")
-	end)
-	r.eye.MouseButton1Click:Connect(function()
-		S.layerVisible[r.idx] = not S.layerVisible[r.idx]; updateLayerUI()
-	end)
-	r.clear.MouseButton1Click:Connect(function()
-		local list = {}
-		for _, st in ipairs(strokes) do if st.layer == r.idx then table.insert(list, st) end end
-		if #list == 0 then toast("Layer " .. r.idx .. " đang trống", "warning", "🗑") return end
-		for _, st in ipairs(list) do detachStroke(st) end
-		pushAction({kind="remove", list=list})
-		updateStats()
-		toast("Đã xóa Layer " .. r.idx .. " • Ctrl+Z hoàn tác", "danger", "🗑")
-	end)
-end
-
-mirrorChip.MouseButton1Click:Connect(function()
-	S.mirror = not S.mirror; updateToolUI(); schedulePreview()
-end)
-gridChip.MouseButton1Click:Connect(function()
-	S.grid = not S.grid; updateGrid()
-end)
-pickBtn.MouseButton1Click:Connect(function() selectTool("picker") end)
-resetBrushBtn.MouseButton1Click:Connect(function() resetBrush() end)
-randBrushBtn.MouseButton1Click:Connect(function() randomizeBrush() end)
-exportBtn.MouseButton1Click:Connect(function() exportArt() end)
-clearBtn.MouseButton1Click:Connect(function() clearAll(false) end)
-
-zoomIn.MouseButton1Click:Connect(function() setZoom(S.zoom * 1.2) end)
-zoomOut.MouseButton1Click:Connect(function() setZoom(S.zoom / 1.2) end)
-zoomFit.MouseButton1Click:Connect(function() S.panX, S.panY = 0, 0; setZoom(1) end)
-panBtn.MouseButton1Click:Connect(function()
-	S.panMode = not S.panMode; updateToolUI()
-	setStatus(S.panMode and "✋ Chế độ di toan — kéo để di chuyển" or "Đã tắt chế độ di toan", "info")
+-- ============================================================
+-- INPUT
+-- ============================================================
+UserInputService.InputBegan:Connect(function(inp, gp)
+    if gp then return end
+    if inp.UserInputType == Enum.UserInputType.MouseButton1
+    or inp.UserInputType == Enum.UserInputType.Touch then
+        beginDraw(inp.Position)
+    end
 end)
 
-headBtns.undo.MouseButton1Click:Connect(undo)
-headBtns.redo.MouseButton1Click:Connect(redo)
-headBtns.save.MouseButton1Click:Connect(saveProject)
-headBtns.exp.MouseButton1Click:Connect(exportArt)
-headBtns.proj.MouseButton1Click:Connect(function()
-	drawer.Visible = not drawer.Visible
-	if drawer.Visible then refreshProjects() end
-end)
-drawerClose.MouseButton1Click:Connect(function() drawer.Visible = false end)
-headBtns.grid.MouseButton1Click:Connect(function() S.grid = not S.grid; updateGrid() end)
-headBtns.theme.MouseButton1Click:Connect(function()
-	themeIndex = themeIndex % #THEMES + 1
-	applyTheme()
-	toast("Chủ đề: " .. T().name, "success", "🎨")
-end)
-headBtns.min.MouseButton1Click:Connect(toggleMinimize)
-headBtns.close.MouseButton1Click:Connect(closeApp)
-
--- ===== VÒNG LẶP NHẸ =====
-local t = 0
-renderConn = RunService.RenderStepped:Connect(function(dt)
-	if not gui.Parent then return end
-	t += dt
-	orbGrad.Rotation = (orbGrad.Rotation + dt*50) % 360
-	if drawing then
-		statusDot.BackgroundTransparency = 0.3 + math.sin(t*8)*0.3
-	else
-		statusDot.BackgroundTransparency = 0
-	end
+UserInputService.InputChanged:Connect(function(inp, gp)
+    if inp.UserInputType == Enum.UserInputType.MouseMovement then
+        local cp = inp.Position
+        if inCanvas(cp) then
+            cursorDot.Visible = true
+            cursorDot.Size = UDim2.new(0, S.size, 0, S.size)
+            cursorDot.BackgroundColor3 = S.rainbow and Color3.fromHSV(S.hue, 0.85, 1) or S.color
+            local rel = toCanvas(cp)
+            cursorDot.Position = UDim2.new(0, rel.X - S.size/2, 0, rel.Y - S.size/2)
+        else
+            cursorDot.Visible = false
+        end
+        if not gp then continueDraw(cp) end
+    end
+    if inp.UserInputType == Enum.UserInputType.Touch and not gp then
+        continueDraw(inp.Position)
+    end
 end)
 
--- ===== TÁC PHẨM MẪU KHI MỞ =====
-local function seedArtwork()
-	local cx, cy = CW/2, CH/2
-	local cols = {
-		Color3.fromRGB(255, 62, 150),
-		Color3.fromRGB(60, 200, 255),
-		Color3.fromRGB(255, 190, 60),
-	}
-	for k = 1, 3 do
-		local pts = {}
-		for i = 0, 34 do
-			local u = i/34
-			local rad = 26 + u*(120 - k*18)
-			local ang = u*1.25 + k*0.22
-			table.insert(pts, {x = cx + math.cos(ang)*rad, y = cy + math.sin(ang)*rad})
-		end
-		attachStroke({
-			tool = "brush", layer = 1, color = cols[k], size = 12 - k*2,
-			opacity = 0.95, softness = 0.45, spacing = 5, spray = 14,
-			symmetry = 6, mirror = false, seed = 1000 + k, points = pts, frames = {}, dots = 0,
-		})
-	end
-	attachStroke({
-		tool = "ellipse", layer = 2, color = Color3.fromRGB(120, 90, 240), size = 6,
-		opacity = 0.9, softness = 0.2, spacing = 5, spray = 14,
-		symmetry = 1, mirror = false, seed = 77,
-		points = {{x = cx-34, y = cy-34}, {x = cx+34, y = cy+34}}, frames = {}, dots = 0,
-	})
-	table.insert(projects, 1, {name = "Mandala mẫu", time = os.date("%H:%M"), count = #strokes, data = serialize()})
-	actions, histIdx = {}, 0
+UserInputService.InputEnded:Connect(function(inp, gp)
+    if inp.UserInputType == Enum.UserInputType.MouseButton1
+    or inp.UserInputType == Enum.UserInputType.Touch then
+        endDraw(inp.Position)
+    end
+end)
+
+-- ============================================================
+-- HELP OVERLAY
+-- ============================================================
+local helpFrame = Instance.new("TextButton")
+helpFrame.Text = ""
+helpFrame.Size = UDim2.new(1,0,1,0); helpFrame.BackgroundColor3 = Color3.fromRGB(5,6,10)
+helpFrame.BackgroundTransparency = 0.35; helpFrame.BorderSizePixel = 0
+helpFrame.ZIndex = 60; helpFrame.Visible = false; helpFrame.Parent = sg
+local helpCard = Instance.new("Frame")
+helpCard.Size = UDim2.new(0, 460, 0, 380); helpCard.Position = UDim2.new(0.5,-230,0.5,-190)
+helpCard.BackgroundColor3 = T.bg1; helpCard.BorderSizePixel = 0
+helpCard.ZIndex = 61; helpCard.Parent = helpFrame; corner(helpCard, 16)
+stroke(helpCard, T.acc, 1.5, 0.4)
+local helpTitle = label(helpCard, "⌨️ SHORTCUTS & TIPS", 18, Enum.Font.GothamBold, T.acc, Enum.TextXAlignment.Center)
+helpTitle.Size = UDim2.new(1,0,0,40); helpTitle.Position = UDim2.new(0,0,0,14); helpTitle.ZIndex = 62
+local helpBody = label(helpCard,
+    "B / P / E / F / L / I : chọn công cụ (Brush, Pencil, Eraser, Fill, Line, Eyedrop)\n\n"..
+    "[ / ] : giảm / tăng cỡ bút\n\n"..
+    "Ctrl+Z / Ctrl+Y : Undo / Redo\n\n"..
+    "G : bật tắt lưới (grid)\n\n"..
+    "Tab : chế độ toàn màn hình (Focus Mode)\n\n"..
+    "🌈 Rainbow : màu cầu vồng khi vẽ ✨ Glow : viền phát sáng\n\n"..
+    "🪞 Mirror : vẽ đối xứng tự động 💾 Save : xuất tranh ra clipboard\n\n"..
+    "💡 Eyedropper: bấm vào nét vẽ để hút màu",
+    13, Enum.Font.Gotham, T.txt2)
+helpBody.Size = UDim2.new(1,-40,1,-80); helpBody.Position = UDim2.new(0,20,0,60)
+helpBody.ZIndex = 62; helpBody.TextYAlignment = Enum.TextYAlignment.Top; helpBody.TextWrapped = true
+helpBody.LineHeight = 1.15
+local helpCloseHint = label(helpCard, "Bấm vào bất kỳ đâu để đóng", 12, Enum.Font.Gotham, T.txt3, Enum.TextXAlignment.Center)
+helpCloseHint.Size = UDim2.new(1,0,0,20); helpCloseHint.Position = UDim2.new(0,0,1,-32); helpCloseHint.ZIndex = 62
+helpFrame.MouseButton1Click:Connect(function()
+    tween(helpCard, {Size = UDim2.new(0,0,0,0), Position = UDim2.new(0.5,0,0.5,0)}, 0.3, Enum.EasingStyle.Back, Enum.EasingDirection.In)
+    task.delay(0.3, function() helpFrame.Visible = false end)
+end)
+
+local function toggleHelp()
+    if helpFrame.Visible then
+        helpFrame.Visible = false
+    else
+        helpFrame.Visible = true
+        helpCard.Size = UDim2.new(0,0,0,0); helpCard.Position = UDim2.new(0.5,0,0.5,0)
+        tween(helpCard, {Size = UDim2.new(0,460,0,380), Position = UDim2.new(0.5,-230,0.5,-190)}, 0.35, Enum.EasingStyle.Back)
+    end
 end
 
--- ===== KHỞI TẠO =====
-applyBg()
-updateGrid()
-updateToolUI()
-updateLayerUI()
-updateColorUI()
-renderPreview()
-seedArtwork()
-refreshProjects()
-updateStats()
-applyTheme()
-setZoom(1)
-updateScale()
-local cam = workspace.CurrentCamera
-if cam then camConn = cam:GetPropertyChangedSignal("ViewportSize"):Connect(updateScale) end
-setStatus("Sẵn sàng • vẽ thử lên toan, hoặc 🎲 để ngẫu hứng", "play")
+-- ============================================================
+-- KEYBOARD SHORTCUTS (fixed: removed blocking Wait bug)
+-- ============================================================
+UserInputService.InputBegan:Connect(function(inp, gp)
+    if gp or inp.UserInputType ~= Enum.UserInputType.Keyboard then return end
+    local k = inp.KeyCode
+    local ctrl = UserInputService:IsKeyDown(Enum.KeyCode.LeftControl)
+        or UserInputService:IsKeyDown(Enum.KeyCode.RightControl)
 
-TweenService:Create(main, TweenInfo.new(0.5, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {GroupTransparency = 0}):Play()
-holder.Position = UDim2.new(0.5, 0, 0.5, 22)
-TweenService:Create(holder, TweenInfo.new(0.55, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
-	{Position = UDim2.new(0.5, 0, 0.5, 0)}):Play()
+    if ctrl and k == Enum.KeyCode.Z then
+        if S.histIdx > 1 then
+            S.histIdx -= 1; applySnapshot(S.history[S.histIdx])
+            setStatus("↩ Undo ("..S.histIdx.."/"..#S.history..")", T.warn)
+        end
+    elseif ctrl and k == Enum.KeyCode.Y then
+        if S.histIdx < #S.history then
+            S.histIdx += 1; applySnapshot(S.history[S.histIdx])
+            setStatus("↪ Redo ("..S.histIdx.."/"..#S.history..")", T.ok)
+        end
+    elseif k == Enum.KeyCode.B then S.tool = "brush"
+    elseif k == Enum.KeyCode.P then S.tool = "pencil"
+    elseif k == Enum.KeyCode.E then S.tool = "eraser"
+    elseif k == Enum.KeyCode.F then S.tool = "fill"
+    elseif k == Enum.KeyCode.L then S.tool = "line"
+    elseif k == Enum.KeyCode.I then S.tool = "picker"
+    elseif k == Enum.KeyCode.G then
+        S.grid = not S.grid; gridFrame.Visible = S.grid
+    elseif k == Enum.KeyCode.Tab then
+        S.presMode = not S.presMode
+        local tw = TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+        if S.presMode then
+            TweenService:Create(canvasArea, tw, {Position = UDim2.new(0,10,0,78), Size = UDim2.new(1,-20,1,-88)}):Play()
+            sidebar.Visible = false; rightPanel.Visible = false
+        else
+            TweenService:Create(canvasArea, tw, {Position = UDim2.new(0,210,0,78), Size = UDim2.new(1,-400,1,-88)}):Play()
+            sidebar.Visible = true; rightPanel.Visible = true
+        end
+        return
+    elseif k == Enum.KeyCode.LeftBracket then
+        S.size = math.max(1, S.size - 2)
+        sizeFill.Size = UDim2.new(S.size/60,0,1,0); sizeVal.Text = S.size.."px"
+    elseif k == Enum.KeyCode.RightBracket then
+        S.size = math.min(60, S.size + 2)
+        sizeFill.Size = UDim2.new(S.size/60,0,1,0); sizeVal.Text = S.size.."px"
+    elseif k == Enum.KeyCode.H then
+        toggleHelp(); return
+    else
+        return
+    end
 
-task.delay(0.7, function() toast("Chào mừng đến PAINT v1! 🎨", "success", "🎨") end)
-task.delay(2.5, function() toast("Thử kéo ĐỐI XỨNG TÂM rồi vẽ một nét ✳", "info", "✨") end)
+    refreshHint()
+    for id, btn in pairs(toolBtns) do
+        tween(btn, {BackgroundColor3 = id==S.tool and T.acc or T.bg2, BackgroundTransparency = id==S.tool and 0 or 0.25}, 0.2)
+    end
+end)
 
-print("🎨 ===== PAINT v1 — STUDIO EDITION ===== 🎨")
-print("✅ 10 công cụ • 3 layer • đối xứng 1–8 • HSV + 48 màu • zoom/pan • lưu & xuất")
-print("⌨️ B P M S E G L R O I | [ ] cỡ nét | Ctrl+Z/Y | Ctrl+S lưu | Ctrl+E xuất | Ctrl+G lưới | X gương | H thu nhỏ | 0 vừa toan")
+-- ============================================================
+-- ACTIONS
+-- ============================================================
+local function doUndo()
+    if S.histIdx > 1 then
+        S.histIdx -= 1; applySnapshot(S.history[S.histIdx])
+        setStatus("↩ Undo ("..S.histIdx.."/"..#S.history..")", T.warn)
+    else
+        setStatus("⚠ Nothing to undo", T.err)
+    end
+end
+local function doRedo()
+    if S.histIdx < #S.history then
+        S.histIdx += 1; applySnapshot(S.history[S.histIdx])
+        setStatus("↪ Redo ("..S.histIdx.."/"..#S.history..")", T.ok)
+    else
+        setStatus("⚠ Nothing to redo", T.err)
+    end
+end
+actBtns.undo.MouseButton1Click:Connect(doUndo)
+actBtns.redo.MouseButton1Click:Connect(doRedo)
+
+actBtns.save.MouseButton1Click:Connect(function()
+    local parts, n = {}, 0
+    for li = 1, 3 do
+        for _, ch in ipairs(layers[li]:GetChildren()) do
+            if ch:IsA("Frame") then
+                n += 1
+                if n <= MAX_EXPORT then
+                    local x = ch.Position.X.Offset + ch.Size.X.Offset/2
+                    local y = ch.Position.Y.Offset + ch.Size.Y.Offset/2
+                    local r = ch.Size.X.Offset/2
+                    local c = ch.BackgroundColor3
+                    table.insert(parts, table.concat({li, math.floor(x), math.floor(y), math.floor(r),
+                        string.format("%02x%02x%02x", c.R*255, c.G*255, c.B*255),
+                        string.format("%.2f", ch.BackgroundTransparency)}, ","))
+                end
+            end
+        end
+    end
+    local data = "DS5:" .. table.concat(parts, ";")
+    local ok = pcall(function() setclipboard(data) end)
+    if ok and #parts > 0 then
+        setStatus("💾 Exported " .. #parts .. " dots to clipboard!", T.ok)
+    elseif #parts == 0 then
+        setStatus("⚠ Canvas trống, không có gì để lưu", T.err)
+    else
+        setStatus("⚠ Clipboard không khả dụng (cần executor)", T.err)
+    end
+end)
+
+actBtns.zoomIn.MouseButton1Click:Connect(function() setZoom(S.zoom + 0.25) end)
+actBtns.zoomOut.MouseButton1Click:Connect(function() setZoom(S.zoom - 0.25) end)
+
+actBtns.grid.MouseButton1Click:Connect(function()
+    S.grid = not S.grid; gridFrame.Visible = S.grid
+    setStatus(S.grid and "▦ Grid: ON" or "▦ Grid: OFF", T.txt3)
+end)
+
+actBtns.help.MouseButton1Click:Connect(toggleHelp)
+
+actBtns.pres.MouseButton1Click:Connect(function()
+    -- trigger same logic as Tab via synthetic key handling: just fire toggle code
+    S.presMode = not S.presMode
+    local tw = TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+    if S.presMode then
+        TweenService:Create(canvasArea, tw, {Position = UDim2.new(0,10,0,78), Size = UDim2.new(1,-20,1,-88)}):Play()
+        sidebar.Visible = false; rightPanel.Visible = false
+    else
+        TweenService:Create(canvasArea, tw, {Position = UDim2.new(0,210,0,78), Size = UDim2.new(1,-400,1,-88)}):Play()
+        sidebar.Visible = true; rightPanel.Visible = true
+    end
+end)
+
+actBtns.close.MouseButton1Click:Connect(function()
+    tween(root, {Size = UDim2.new(0,0,0,0), Position = UDim2.new(0.5,0,0.5,0)}, 0.5, Enum.EasingStyle.Back, Enum.EasingDirection.In)
+    task.delay(0.5, function() sg:Destroy() end)
+end)
+
+clearBtn.MouseButton1Click:Connect(function()
+    for li = 1, 3 do
+        for _, ch in ipairs(layers[li]:GetChildren()) do
+            if ch:IsA("Frame") then ch:Destroy() end
+        end
+    end
+    S.strokeCount = 0; S.dotCount = 0; refreshStats()
+    pushHistory()
+    setStatus("🗑 All layers cleared", T.err)
+    task.delay(2, function() setStatus("✨ Drawing Studio v5.0 • Ready", T.txt2) end)
+end)
+
+-- ============================================================
+-- INIT
+-- ============================================================
+pushHistory()
+countDots()
+
+task.wait(0.6)
+print("╔══════════════════════════════════════════╗")
+print("║ 🎨 DRAWING STUDIO v5.0 — ULTIMATE ║")
+print("╠══════════════════════════════════════════╣")
+print("║ Tools : 8 (brush..eyedropper) ║")
+print("║ Modes : Rainbow • Glow • Mirror ║")
+print("║ Zoom : 50% - 250% ║")
+print("║ Layers : 3 • History: " .. MAX_HISTORY .. " ║")
+print("║ Export : clipboard (setclipboard) ║")
+print("║ Shortcuts: B P E F L I | [ ] | G Tab H ║")
+print("╚══════════════════════════════════════════╝")
+setStatus("✨ Studio v5.0 • " .. #palette .. " colors • 3 layers • Ready", T.acc)
