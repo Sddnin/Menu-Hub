@@ -1,703 +1,895 @@
 -- ╔══════════════════════════════════════════════════════════════╗
--- ║ ⚡ XNOS GRAPHICS V7.0 — ULTIMATE EDITION ║
--- ║ Smooth transitions • 18 weathers • FOV/Time • Blur • Flash ║
+-- ║            ⚡ XNOS GRAPHICS V7.0 PRO — REVERSIBLE            ║
+-- ║   Live Telemetry • Safe Cache Optimizer • Real-time Sliders  ║
+-- ║   Place in StarterPlayerScripts (LocalScript)                ║
 -- ╚══════════════════════════════════════════════════════════════╝
-local Lighting        = game:GetService("Lighting")
-local Players         = game:GetService("Players")
-local RunService      = game:GetService("RunService")
-local UserInputService= game:GetService("UserInputService")
-local TweenService    = game:GetService("TweenService")
-local SoundService    = game:GetService("SoundService")
-local Workspace       = game:GetService("Workspace")
+
+local Lighting         = game:GetService("Lighting")
+local Players          = game:GetService("Players")
+local RunService       = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService     = game:GetService("TweenService")
+local SoundService     = game:GetService("SoundService")
+local Workspace        = game:GetService("Workspace")
+local Stats            = game:GetService("Stats")
 
 local player    = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
+
+if playerGui:FindFirstChild("XnosGraphicsV7") then
+    playerGui.XnosGraphicsV7:Destroy()
+end
+
+-- ============================================================
+-- STATE & CONNECTIONS
+-- ============================================================
+local connections = {}
+local function track(conn)
+    table.insert(connections, conn)
+    return conn
+end
+
 local fps       = 60
 local curTab    = "weather"
 local uiVisible = true
-local transToken= 0
+local autoSmart = false
+local customSlots = {}
 
-local gui = Instance.new("ScreenGui")
-gui.Name = "XnosGraphicsV7_"..tostring(math.random(1000,9999))
-gui.ResetOnSpawn = false
-gui.Parent = playerGui
-
-local ACCENT = Color3.fromRGB(255,0,100)
-
--- Main frame
-local main = Instance.new("Frame")
-main.Size = UDim2.new(0, 440, 0, 360)
-main.Position = UDim2.new(0.5,-220,0.5,-180)
-main.BackgroundColor3 = Color3.fromRGB(13,13,22)
-main.BorderSizePixel = 0
-main.Parent = gui
-Instance.new("UICorner",main).CornerRadius = UDim.new(0,16)
-local mainStroke = Instance.new("UIStroke")
-mainStroke.Color = Color3.fromRGB(70,70,95); mainStroke.Thickness = 1; mainStroke.Transparency = 0.4
-mainStroke.Parent = main
-
--- Glow
-local glow = Instance.new("Frame")
-glow.Size = UDim2.new(1,6,1,6); glow.Position = UDim2.new(0,-3,0,-3)
-glow.BackgroundColor3 = ACCENT; glow.BackgroundTransparency = 0.55
-glow.BorderSizePixel = 0; glow.ZIndex = 0; glow.Parent = main
-Instance.new("UICorner",glow).CornerRadius = UDim.new(0,18)
-local glowTween
-local function startGlow()
-    if glowTween then glowTween:Cancel() end
-    glowTween = TweenService:Create(glow,TweenInfo.new(2.2,Enum.EasingStyle.Sine,Enum.EasingDirection.InOut,-1,true),
-        {BackgroundColor3=Color3.fromRGB(0,120,255),BackgroundTransparency=0.35})
-    glowTween:Play()
-end
-startGlow()
-
--- Header
-local header = Instance.new("Frame")
-header.Size = UDim2.new(1,0,0,50); header.BackgroundColor3 = Color3.fromRGB(200,0,80)
-header.BorderSizePixel = 0; header.Parent = main
-Instance.new("UICorner",header).CornerRadius = UDim.new(0,16)
-do
-    local g = Instance.new("UIGradient",header)
-    g.Color = ColorSequence.new(Color3.fromRGB(255,50,120),Color3.fromRGB(160,0,70))
-    g.Rotation = 45
-end
-local titleLbl = Instance.new("TextLabel",header)
-titleLbl.Size = UDim2.new(0.7,0,1,0); titleLbl.Position = UDim2.new(0,14,0,0)
-titleLbl.BackgroundTransparency = 1; titleLbl.Text = "⚡ XNOS GRAPHICS V7"
-titleLbl.TextColor3 = Color3.new(1,1,1); titleLbl.TextScaled = true
-titleLbl.Font = Enum.Font.GothamBold; titleLbl.TextXAlignment = Enum.TextXAlignment.Left
-
-local closeBtn = Instance.new("TextButton",header)
-closeBtn.Size = UDim2.new(0,36,0,36); closeBtn.Position = UDim2.new(1,-42,0,7)
-closeBtn.BackgroundColor3 = Color3.fromRGB(255,50,50); closeBtn.Text = "—"
-closeBtn.TextColor3 = Color3.new(1,1,1); closeBtn.TextScaled = true
-closeBtn.Font = Enum.Font.GothamBold; closeBtn.BorderSizePixel = 0
-Instance.new("UICorner",closeBtn).CornerRadius = UDim.new(0,18)
-
--- Drag
-do
-    local drag,ds,dp = false,nil,nil
-    header.InputBegan:Connect(function(i)
-        if i.UserInputType==Enum.UserInputType.MouseButton1 then drag=true;ds=i.Position;dp=main.Position end
-    end)
-    header.InputChanged:Connect(function(i)
-        if drag and i.UserInputType==Enum.UserInputType.MouseMovement then
-            local d=i.Position-ds
-            main.Position=UDim2.new(dp.X.Scale,dp.X.Offset+d.X,dp.Y.Scale,dp.Y.Offset+d.Y)
+-- Lưu cache thuộc tính gốc của Workspace để khôi phục 100% khi bấm Reset
+local originalCache = setmetatable({}, {__mode = "k"})
+local function cacheProps(obj, props)
+    if not originalCache[obj] then
+        originalCache[obj] = {}
+    end
+    for _, p in ipairs(props) do
+        if originalCache[obj][p] == nil then
+            pcall(function()
+                originalCache[obj][p] = obj[p]
+            end)
         end
-    end)
-    header.InputEnded:Connect(function(i)
-        if i.UserInputType==Enum.UserInputType.MouseButton1 then drag=false end
-    end)
-end
-
--- Tab bar
-local tabBar = Instance.new("Frame",main)
-tabBar.Size = UDim2.new(1,-14,0,32); tabBar.Position = UDim2.new(0,7,0,56)
-tabBar.BackgroundTransparency = 1
-local tabDefs = {
-    {id="weather",     txt="🌤️ THỜI TIẾT", x=0,    col=Color3.fromRGB(30,140,210)},
-    {id="performance",txt="🚀 HIỆU NĂNG",   x=0.255,col=Color3.fromRGB(0,130,220)},
-    {id="custom",     txt="🎛️ TÙY CHỈNH",   x=0.51, col=Color3.fromRGB(0,165,75)},
-    {id="misc",       txt="🎮 KHÁC",        x=0.765,col=Color3.fromRGB(220,140,0)},
-}
-local tabBtns = {}
-for _,td in ipairs(tabDefs) do
-    local t = Instance.new("TextButton",tabBar)
-    t.Size = UDim2.new(0.235,0,1,0); t.Position = UDim2.new(td.x,0,0,0)
-    t.BackgroundColor3 = Color3.fromRGB(55,55,75); t.Text = td.txt
-    t.TextColor3 = Color3.fromRGB(150,150,150); t.TextScaled = true
-    t.Font = Enum.Font.GothamBold; t.BorderSizePixel = 0
-    Instance.new("UICorner",t).CornerRadius = UDim.new(0,10)
-    tabBtns[td.id] = {btn=t, col=td.col}
-end
-
--- Content + status
-local content = Instance.new("Frame",main)
-content.Size = UDim2.new(1,-14,0,214); content.Position = UDim2.new(0,7,0,94)
-content.BackgroundTransparency = 1
-
-local statusBar = Instance.new("Frame",main)
-statusBar.Size = UDim2.new(1,-14,0,26); statusBar.Position = UDim2.new(0,7,1,-32)
-statusBar.BackgroundColor3 = Color3.fromRGB(22,22,38); statusBar.BorderSizePixel = 0
-Instance.new("UICorner",statusBar).CornerRadius = UDim.new(0,13)
-
-local fpsLbl = Instance.new("TextLabel",statusBar)
-fpsLbl.Size = UDim2.new(0.45,0,1,0); fpsLbl.Position = UDim2.new(0,5,0,0)
-fpsLbl.BackgroundTransparency = 1; fpsLbl.Text = "📊 FPS: --"
-fpsLbl.TextColor3 = Color3.fromRGB(0,255,100); fpsLbl.TextScaled = true
-fpsLbl.Font = Enum.Font.GothamBold; fpsLbl.TextXAlignment = Enum.TextXAlignment.Left
-
-local statusLbl = Instance.new("TextLabel",statusBar)
-statusLbl.Size = UDim2.new(0.55,-5,1,0); statusLbl.Position = UDim2.new(0.45,0,0,0)
-statusLbl.BackgroundTransparency = 1; statusLbl.Text = "⚡ Ready"
-statusLbl.TextColor3 = Color3.fromRGB(255,255,0); statusLbl.TextScaled = true
-statusLbl.Font = Enum.Font.GothamBold; statusLbl.TextXAlignment = Enum.TextXAlignment.Right
-
--- Helpers
-local function clearFX()
-    for _,e in ipairs(Lighting:GetChildren()) do
-        if e:IsA("PostEffect") then e:Destroy() end
     end
 end
 
-local function mkBtn(icon,lbl,color,parent,order,fn)
-    local btn = Instance.new("TextButton",parent)
-    btn.BackgroundColor3 = color; btn.BorderSizePixel = 0; btn.Text = ""
-    btn.LayoutOrder = order; Instance.new("UICorner",btn).CornerRadius = UDim.new(0,10)
-    local ig = Instance.new("TextLabel",btn)
-    ig.Size = UDim2.new(1,0,0.52,0); ig.BackgroundTransparency = 1
-    ig.Text = icon; ig.TextColor3 = Color3.new(1,1,1); ig.TextScaled = true; ig.Font = Enum.Font.GothamBold
-    local lb = Instance.new("TextLabel",btn)
-    lb.Size = UDim2.new(1,-4,0.45,0); lb.Position = UDim2.new(0,2,0.53,0)
-    lb.BackgroundTransparency = 1; lb.Text = lbl; lb.TextColor3 = Color3.new(1,1,1)
-    lb.TextScaled = true; lb.Font = Enum.Font.GothamBold
-    btn.MouseButton1Click:Connect(function() pcall(fn) end)
-    return btn
+local function restoreAllObjects()
+    for obj, props in pairs(originalCache) do
+        if obj and obj.Parent then
+            for k, v in pairs(props) do
+                pcall(function() obj[k] = v end)
+            end
+        end
+    end
 end
 
-local function mkScroll(color, gridCols)
-    local s = Instance.new("ScrollingFrame",content)
-    s.Size = UDim2.new(1,0,1,0); s.BackgroundTransparency = 1; s.BorderSizePixel = 0
-    s.ScrollBarThickness = 4; s.ScrollBarImageColor3 = color; s.Visible = false
-    s.AutomaticCanvasSize = Enum.AutomaticSize.Y; s.CanvasSize = UDim2.new(0,0,0,0)
-    local g = Instance.new("UIGridLayout",s)
-    g.CellSize = UDim2.new(0,126,0,48); g.CellPadding = UDim2.new(0,6,0,6)
-    g.SortOrder = Enum.SortOrder.LayoutOrder
+-- ============================================================
+-- THEME
+-- ============================================================
+local T = {
+    bg0   = Color3.fromRGB(13, 15, 22),
+    bg1   = Color3.fromRGB(20, 23, 34),
+    bg2   = Color3.fromRGB(29, 34, 48),
+    bg3   = Color3.fromRGB(40, 47, 66),
+    pink  = Color3.fromRGB(235, 35, 110),
+    blue  = Color3.fromRGB(55, 145, 255),
+    cyan  = Color3.fromRGB(0, 220, 195),
+    green = Color3.fromRGB(55, 215, 120),
+    gold  = Color3.fromRGB(255, 200, 65),
+    red   = Color3.fromRGB(245, 70, 80),
+    txt   = Color3.fromRGB(240, 244, 252),
+    txt2  = Color3.fromRGB(160, 170, 190),
+    white = Color3.new(1, 1, 1),
+}
+
+local function corner(p, r)
+    local c = Instance.new("UICorner", p)
+    c.CornerRadius = UDim.new(0, r or 10)
+    return c
+end
+
+local function stroke(p, col, thick, trans)
+    local s = Instance.new("UIStroke", p)
+    s.Color = col or T.bg3
+    s.Thickness = thick or 1
+    s.Transparency = trans or 0.35
     return s
 end
 
 -- ============================================================
--- SMOOTH WEATHER TRANSITIONS (new in v7)
+-- ROOT GUI & MAIN WINDOW
 -- ============================================================
-local TRANS_T = TweenInfo.new(1.4, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+local gui = Instance.new("ScreenGui")
+gui.Name         = "XnosGraphicsV7"
+gui.ResetOnSpawn = false
+gui.Parent       = playerGui
 
-local function applyWeather(cfg, name, nameCol)
-    transToken += 1
-    local token = transToken
-    clearFX()
-    if cfg.compat then
-        Lighting.Technology = Enum.Technology.Compatibility
-        Lighting.GlobalShadows = false
-    else
-        Lighting.Technology = Enum.Technology.Future
-        Lighting.GlobalShadows = true
+local main = Instance.new("Frame", gui)
+main.Size             = UDim2.new(0, 470, 0, 395)
+main.Position         = UDim2.new(0.5, -235, 0.5, -197)
+main.BackgroundColor3 = T.bg0
+main.BorderSizePixel  = 0
+corner(main, 16)
+local mainStroke = stroke(main, T.pink, 1.8, 0.25)
+
+TweenService:Create(mainStroke, TweenInfo.new(2.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), {
+    Color = T.blue
+}):Play()
+
+-- Header
+local header = Instance.new("Frame", main)
+header.Size             = UDim2.new(1, 0, 0, 52)
+header.BackgroundColor3 = T.pink
+header.BorderSizePixel  = 0
+corner(header, 16)
+
+local headerGrad = Instance.new("UIGradient", header)
+headerGrad.Color    = ColorSequence.new(T.pink, Color3.fromRGB(110, 25, 160))
+headerGrad.Rotation = 35
+
+local titleLbl = Instance.new("TextLabel", header)
+titleLbl.Size                   = UDim2.new(0.65, 0, 0, 26)
+titleLbl.Position               = UDim2.new(0, 14, 0, 5)
+titleLbl.BackgroundTransparency = 1
+titleLbl.Text                   = "⚡ XNOS GRAPHICS V7.0 PRO"
+titleLbl.TextColor3             = T.white
+titleLbl.TextSize               = 16
+titleLbl.Font                   = Enum.Font.GothamBold
+titleLbl.TextXAlignment         = Enum.TextXAlignment.Left
+
+local subTitleLbl = Instance.new("TextLabel", header)
+subTitleLbl.Size                   = UDim2.new(0.65, 0, 0, 16)
+subTitleLbl.Position               = UDim2.new(0, 15, 0, 30)
+subTitleLbl.BackgroundTransparency = 1
+subTitleLbl.Text                   = "F1:RTX  F2:Smart  F3:AntiLag  F4:Ẩn/Hiện  F5:Reset"
+subTitleLbl.TextColor3             = Color3.fromRGB(235, 220, 245)
+subTitleLbl.TextSize               = 10
+subTitleLbl.Font                   = Enum.Font.GothamMedium
+subTitleLbl.TextXAlignment         = Enum.TextXAlignment.Left
+
+local minBtn = Instance.new("TextButton", header)
+minBtn.Size             = UDim2.new(0, 32, 0, 32)
+minBtn.Position         = UDim2.new(1, -76, 0.5, -16)
+minBtn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+minBtn.BackgroundTransparency = 0.82
+minBtn.Text             = "—"
+minBtn.TextColor3       = T.white
+minBtn.TextSize         = 15
+minBtn.Font             = Enum.Font.GothamBold
+minBtn.BorderSizePixel  = 0
+corner(minBtn, 10)
+
+local destroyBtn = Instance.new("TextButton", header)
+destroyBtn.Size             = UDim2.new(0, 32, 0, 32)
+destroyBtn.Position         = UDim2.new(1, -38, 0.5, -16)
+destroyBtn.BackgroundColor3 = T.red
+destroyBtn.Text             = "✕"
+destroyBtn.TextColor3       = T.white
+destroyBtn.TextSize         = 14
+destroyBtn.Font             = Enum.Font.GothamBold
+destroyBtn.BorderSizePixel  = 0
+corner(destroyBtn, 10)
+
+-- Draggable (Hỗ trợ cả PC Mouse và Mobile Touch)
+local drag, ds, dp = false, nil, nil
+header.InputBegan:Connect(function(i)
+    if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+        drag = true
+        ds   = i.Position
+        dp   = main.Position
     end
-    TweenService:Create(Lighting, TRANS_T, {
-        Brightness = cfg.bright, Ambient = cfg.amb, OutdoorAmbient = cfg.out,
-        ExposureCompensation = cfg.exp or 0, ShadowSoftness = cfg.soft or 0.2,
-        FogColor = cfg.fogC or Color3.fromRGB(192,192,192),
-        FogEnd = cfg.fogE or 100000, FogStart = cfg.fogS or 0,
-    }):Play()
-    if cfg.cc then
-        local c = Instance.new("ColorCorrectionEffect", Lighting)
-        c.Contrast = cfg.cc.Contrast or 0; c.Saturation = cfg.cc.Saturation or 0
-        c.TintColor = cfg.cc.TintColor or Color3.new(1,1,1)
-        c.Brightness = 0
-        TweenService:Create(c, TRANS_T, {Brightness = cfg.cc.Brightness or 0}):Play()
+end)
+track(UserInputService.InputChanged:Connect(function(i)
+    if drag and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+        local d = i.Position - ds
+        main.Position = UDim2.new(dp.X.Scale, dp.X.Offset + d.X, dp.Y.Scale, dp.Y.Offset + d.Y)
     end
-    if cfg.bloom then
-        local b = Instance.new("BloomEffect", Lighting)
-        b.Size = cfg.bloom.Size; b.Threshold = cfg.bloom.Threshold; b.Intensity = 0
-        TweenService:Create(b, TRANS_T, {Intensity = cfg.bloom.Intensity}):Play()
+end))
+track(UserInputService.InputEnded:Connect(function(i)
+    if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+        drag = false
     end
-    if cfg.rays then
-        local s = Instance.new("SunRaysEffect", Lighting)
-        s.Spread = cfg.rays.Spread; s.Intensity = 0
-        TweenService:Create(s, TRANS_T, {Intensity = cfg.rays.Intensity}):Play()
-    end
-    statusLbl.Text = name; statusLbl.TextColor3 = nameCol
+end))
+
+-- ============================================================
+-- TAB BAR (4 TABS)
+-- ============================================================
+local tabBar = Instance.new("Frame", main)
+tabBar.Size                   = UDim2.new(1, -16, 0, 34)
+tabBar.Position               = UDim2.new(0, 8, 0, 58)
+tabBar.BackgroundColor3       = T.bg1
+tabBar.BorderSizePixel        = 0
+corner(tabBar, 10)
+
+local tabLayout = Instance.new("UIListLayout", tabBar)
+tabLayout.FillDirection = Enum.FillDirection.Horizontal
+tabLayout.Padding       = UDim.new(0, 4)
+tabLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+tabLayout.VerticalAlignment   = Enum.VerticalAlignment.Center
+
+local tabBtns = {}
+local tabMeta = {
+    {id = "weather", label = "🌤️ MÔI TRƯỜNG", col = T.blue},
+    {id = "perf",    label = "🚀 GIẢM LAG",    col = T.pink},
+    {id = "custom",  label = "🎛️ TINH CHỈNH",  col = T.green},
+    {id = "presets", label = "🎨 PRESET",      col = T.gold},
+}
+
+for _, tm in ipairs(tabMeta) do
+    local t = Instance.new("TextButton", tabBar)
+    t.Size             = UDim2.new(0.242, 0, 0, 26)
+    t.BackgroundColor3 = T.bg2
+    t.Text             = tm.label
+    t.TextColor3       = T.txt2
+    t.TextSize         = 11
+    t.Font             = Enum.Font.GothamBold
+    t.BorderSizePixel  = 0
+    corner(t, 7)
+    tabBtns[tm.id] = {btn = t, col = tm.col}
 end
 
--- ===================== TAB 1: WEATHER =====================
-local wScroll = mkScroll(Color3.fromRGB(60,160,255))
+-- Content Container
+local content = Instance.new("Frame", main)
+content.Size                   = UDim2.new(1, -16, 1, -134)
+content.Position               = UDim2.new(0, 8, 0, 98)
+content.BackgroundTransparency = 1
+
+-- ============================================================
+-- TELEMETRY STATUS BAR (FPS • PING • RAM • STATUS)
+-- ============================================================
+local statusBar = Instance.new("Frame", main)
+statusBar.Size             = UDim2.new(1, -16, 0, 28)
+statusBar.Position         = UDim2.new(0, 8, 1, -34)
+statusBar.BackgroundColor3 = T.bg1
+statusBar.BorderSizePixel  = 0
+corner(statusBar, 10)
+stroke(statusBar, T.bg3, 1, 0.4)
+
+local telemetryLbl = Instance.new("TextLabel", statusBar)
+telemetryLbl.Size                   = UDim2.new(0.65, 0, 1, 0)
+telemetryLbl.Position               = UDim2.new(0, 10, 0, 0)
+telemetryLbl.BackgroundTransparency = 1
+telemetryLbl.Text                   = "📊 FPS: --  |  📶 --ms  |  💾 --MB"
+telemetryLbl.TextColor3             = T.green
+telemetryLbl.TextSize               = 11
+telemetryLbl.Font                   = Enum.Font.GothamBold
+telemetryLbl.TextXAlignment         = Enum.TextXAlignment.Left
+
+local statusLbl = Instance.new("TextLabel", statusBar)
+statusLbl.Size                   = UDim2.new(0.35, -10, 1, 0)
+statusLbl.Position               = UDim2.new(0.65, 0, 0, 0)
+statusLbl.BackgroundTransparency = 1
+statusLbl.Text                   = "⚡ Sẵn sàng"
+statusLbl.TextColor3             = T.gold
+statusLbl.TextSize               = 11
+statusLbl.Font                   = Enum.Font.GothamBold
+statusLbl.TextXAlignment         = Enum.TextXAlignment.Right
+
+local function setStatus(txt, col)
+    statusLbl.Text       = txt
+    statusLbl.TextColor3 = col or T.gold
+end
+
+-- ============================================================
+-- LIGHTING & OPTIMIZATION CORE
+-- ============================================================
+local function clearFX()
+    for _, e in ipairs(Lighting:GetChildren()) do
+        if e:IsA("PostEffect") then
+            e:Destroy()
+        end
+    end
+end
+
+local function wBase()
+    clearFX()
+    Lighting.Technology    = Enum.Technology.Future
+    Lighting.GlobalShadows = true
+    Lighting.FogEnd        = 100000
+    Lighting.FogStart      = 0
+end
+
+local function mkGridScroll(barCol)
+    local s = Instance.new("ScrollingFrame", content)
+    s.Size                 = UDim2.new(1, 0, 1, 0)
+    s.BackgroundTransparency = 1
+    s.BorderSizePixel      = 0
+    s.ScrollBarThickness   = 4
+    s.ScrollBarImageColor3  = barCol
+    s.AutomaticCanvasSize  = Enum.AutomaticSize.Y
+    s.CanvasSize           = UDim2.new(0, 0, 0, 0)
+    s.Visible              = false
+
+    local g = Instance.new("UIGridLayout", s)
+    g.CellSize    = UDim2.new(0, 144, 0, 50)
+    g.CellPadding = UDim2.new(0, 6, 0, 6)
+    g.SortOrder   = Enum.SortOrder.LayoutOrder
+    return s
+end
+
+local function mkCardBtn(icon, lbl, desc, color, parent, order, fn)
+    local btn = Instance.new("TextButton", parent)
+    btn.BackgroundColor3 = color
+    btn.BorderSizePixel  = 0
+    btn.Text             = ""
+    btn.LayoutOrder      = order
+    corner(btn, 10)
+
+    local ig = Instance.new("TextLabel", btn)
+    ig.Size                   = UDim2.new(0, 34, 1, 0)
+    ig.Position               = UDim2.new(0, 6, 0, 0)
+    ig.BackgroundTransparency = 1
+    ig.Text                   = icon
+    ig.TextSize               = 20
+    ig.Font                   = Enum.Font.GothamBold
+
+    local lb = Instance.new("TextLabel", btn)
+    lb.Size                   = UDim2.new(1, -44, 0, 20)
+    lb.Position               = UDim2.new(0, 42, 0, 7)
+    lb.BackgroundTransparency = 1
+    lb.Text                   = lbl
+    lb.TextColor3             = T.white
+    lb.TextSize               = 12
+    lb.Font                   = Enum.Font.GothamBold
+    lb.TextXAlignment         = Enum.TextXAlignment.Left
+
+    local ds = Instance.new("TextLabel", btn)
+    ds.Size                   = UDim2.new(1, -44, 0, 14)
+    ds.Position               = UDim2.new(0, 42, 0, 27)
+    ds.BackgroundTransparency = 1
+    ds.Text                   = desc
+    ds.TextColor3             = Color3.fromRGB(235, 235, 245)
+    ds.TextTransparency       = 0.2
+    ds.TextSize               = 10
+    ds.Font                   = Enum.Font.Gotham
+    ds.TextXAlignment         = Enum.TextXAlignment.Left
+
+    btn.MouseButton1Click:Connect(function() pcall(fn) end)
+    return btn
+end
+
+-- ============================================================
+-- TAB 1: MÔI TRƯỜNG & THỜI TIẾT
+-- ============================================================
+local wScroll = mkGridScroll(T.blue)
 wScroll.Visible = true
 
+local function doRTX()
+    wBase(); setStatus("✨ RTX Raytracing", T.cyan)
+    Lighting.Brightness = 2.2; Lighting.Ambient = Color3.fromRGB(60,65,80); Lighting.OutdoorAmbient = Color3.fromRGB(130,140,165)
+    Lighting.ShadowSoftness = 0.2; Lighting.ExposureCompensation = 0.1
+    local c = Instance.new("ColorCorrectionEffect", Lighting); c.Brightness = 0.05; c.Contrast = 0.25; c.Saturation = 0.3; c.TintColor = Color3.fromRGB(255,252,248)
+    local bl = Instance.new("BloomEffect", Lighting); bl.Intensity = 0.5; bl.Size = 24; bl.Threshold = 0.8
+    local sr = Instance.new("SunRaysEffect", Lighting); sr.Intensity = 0.14; sr.Spread = 0.45
+end
+
+local function doUltra()
+    wBase(); setStatus("🌟 Ultra HDR", T.gold)
+    Lighting.Brightness = 2.5; Lighting.Ambient = Color3.fromRGB(70,70,90); Lighting.OutdoorAmbient = Color3.fromRGB(140,140,170)
+    Lighting.ShadowSoftness = 0.2; Lighting.ExposureCompensation = 0.15
+    local c = Instance.new("ColorCorrectionEffect", Lighting); c.Brightness = 0.1; c.Contrast = 0.22; c.Saturation = 0.28
+    local bl = Instance.new("BloomEffect", Lighting); bl.Intensity = 0.6; bl.Size = 28; bl.Threshold = 0.85
+end
+
+local function doFullbright()
+    wBase(); setStatus("💡 Fullbright", T.gold)
+    Lighting.Brightness = 3.5; Lighting.Ambient = Color3.fromRGB(225,225,225); Lighting.OutdoorAmbient = Color3.fromRGB(240,240,240)
+    Lighting.GlobalShadows = false; Lighting.Technology = Enum.Technology.Compatibility; Lighting.ExposureCompensation = 0
+    local c = Instance.new("ColorCorrectionEffect", Lighting); c.Brightness = 0.08; c.Contrast = 0.05; c.Saturation = 0.05
+end
+
 local wDefs = {
-    {"✨","RTX", Color3.fromRGB(0,200,170), {bright=2.2,amb=Color3.fromRGB(60,65,80),out=Color3.fromRGB(130,140,165),exp=0.1,soft=0.2,cc={Brightness=0.05,Contrast=0.25,Saturation=0.3,TintColor=Color3.fromRGB(255,252,248)},bloom={Intensity=0.5,Size=24,Threshold=0.8},rays={Intensity=0.12,Spread=0.4}},"✨ RTX",Color3.fromRGB(0,255,200)},
-    {"🌟","Ultra", Color3.fromRGB(210,170,0), {bright=2.5,amb=Color3.fromRGB(70,70,90),out=Color3.fromRGB(140,140,170),exp=0.15,soft=0.2,cc={Brightness=0.1,Contrast=0.2,Saturation=0.25},bloom={Intensity=0.6,Size=28,Threshold=0.85}},"🌟 Ultra",Color3.fromRGB(255,215,0)},
-    {"💡","Fullbright", Color3.fromRGB(180,160,0), {compat=true,bright=3.5,amb=Color3.fromRGB(220,220,220),out=Color3.fromRGB(235,235,235),cc={Brightness=0.08,Contrast=0.05,Saturation=0.05}},"💡 Fullbright",Color3.fromRGB(255,255,0)},
-    {"☀️","Clear Sky", Color3.fromRGB(50,160,210), {bright=2.4,amb=Color3.fromRGB(90,100,120),out=Color3.fromRGB(150,165,190),cc={Brightness=0.1,Contrast=0.2,Saturation=0.3,TintColor=Color3.fromRGB(230,245,255)},rays={Intensity=0.18,Spread=0.5}},"☀️ Clear",Color3.fromRGB(100,220,255)},
-    {"🌅","Sunset", Color3.fromRGB(210,120,30), {bright=1.6,amb=Color3.fromRGB(160,100,60),out=Color3.fromRGB(200,130,70),cc={Brightness=0.05,Contrast=0.3,Saturation=0.4,TintColor=Color3.fromRGB(255,200,140)},bloom={Intensity=0.8,Size=30,Threshold=0.7},rays={Intensity=0.25,Spread=0.6}},"🌅 Sunset",Color3.fromRGB(255,180,60)},
-    {"🌄","Morning", Color3.fromRGB(190,150,50), {bright=1.8,amb=Color3.fromRGB(120,110,90),out=Color3.fromRGB(180,160,120),fogE=2000,fogS=500,fogC=Color3.fromRGB(220,200,170),cc={Brightness=0.08,Contrast=0.2,Saturation=0.25,TintColor=Color3.fromRGB(255,235,190)},bloom={Intensity=0.5,Size=20,Threshold=0.9}},"🌄 Morning",Color3.fromRGB(255,220,120)},
-    {"🌧️","Rain", Color3.fromRGB(60,120,200), {bright=1.2,amb=Color3.fromRGB(80,90,110),out=Color3.fromRGB(100,115,140),fogE=800,fogS=200,fogC=Color3.fromRGB(140,150,170),cc={Brightness=-0.08,Contrast=0.1,Saturation=-0.2,TintColor=Color3.fromRGB(190,210,255)}},"🌧️ Rain",Color3.fromRGB(100,180,255)},
-    {"⛈️","Heavy Rain", Color3.fromRGB(40,80,160), {bright=0.8,amb=Color3.fromRGB(55,60,80),out=Color3.fromRGB(70,80,100),fogE=400,fogS=100,fogC=Color3.fromRGB(100,110,140),cc={Brightness=-0.18,Contrast=0.15,Saturation=-0.35,TintColor=Color3.fromRGB(160,180,230)}},"⛈️ Heavy Rain",Color3.fromRGB(60,120,220)},
-    {"🌙","Night", Color3.fromRGB(50,60,140), {bright=0.3,amb=Color3.fromRGB(20,20,45),out=Color3.fromRGB(30,30,65),fogE=600,fogS=150,fogC=Color3.fromRGB(15,15,40),cc={Brightness=-0.2,Contrast=0.2,Saturation=-0.15,TintColor=Color3.fromRGB(120,140,220)}},"🌙 Night",Color3.fromRGB(120,140,255)},
-    {"🌑","Midnight", Color3.fromRGB(25,25,80), {bright=0.05,amb=Color3.fromRGB(8,8,20),out=Color3.fromRGB(10,10,28),fogE=300,fogS=80,fogC=Color3.fromRGB(5,5,15),cc={Brightness=-0.3,Contrast=0.1,Saturation=-0.3,TintColor=Color3.fromRGB(80,90,180)}},"🌑 Midnight",Color3.fromRGB(80,80,180)},
-    {"🌫️","Dense Fog", Color3.fromRGB(120,120,135), {bright=1.4,amb=Color3.fromRGB(160,160,165),out=Color3.fromRGB(170,170,175),fogE=250,fogS=30,fogC=Color3.fromRGB(200,200,205),cc={Brightness=0.05,Contrast=-0.05,Saturation=-0.3}},"🌫️ Fog",Color3.fromRGB(200,200,200)},
-    {"❄️","Snow", Color3.fromRGB(110,160,215), {bright=2.0,amb=Color3.fromRGB(160,175,200),out=Color3.fromRGB(190,205,225),fogE=700,fogS=200,fogC=Color3.fromRGB(210,220,240),cc={Brightness=0.12,Contrast=0.05,Saturation=-0.25,TintColor=Color3.fromRGB(220,235,255)}},"❄️ Snow",Color3.fromRGB(200,230,255)},
-    {"🌪️","Storm", Color3.fromRGB(55,55,85), {bright=0.6,amb=Color3.fromRGB(45,45,65),out=Color3.fromRGB(55,55,80),fogE=300,fogS=60,fogC=Color3.fromRGB(80,80,110),cc={Brightness=-0.25,Contrast=0.2,Saturation=-0.4,TintColor=Color3.fromRGB(140,150,200)}},"🌪️ Storm",Color3.fromRGB(160,160,220)},
-    {"🌈","Rainbow", Color3.fromRGB(170,90,195), {bright=2.0,amb=Color3.fromRGB(100,110,130),out=Color3.fromRGB(140,155,175),cc={Brightness=0.08,Contrast=0.15,Saturation=0.6,TintColor=Color3.fromRGB(240,235,255)},bloom={Intensity=0.6,Size=22,Threshold=0.85}},"🌈 Rainbow",Color3.fromRGB(200,180,255)},
-    {"🌌","Aurora", Color3.fromRGB(0,160,130), {bright=0.9,amb=Color3.fromRGB(30,60,70),out=Color3.fromRGB(50,90,100),fogE=1500,fogS=300,fogC=Color3.fromRGB(40,80,90),cc={Brightness=-0.05,Contrast=0.25,Saturation=0.5,TintColor=Color3.fromRGB(140,255,220)},bloom={Intensity=1.0,Size=35,Threshold=0.55}},"🌌 Aurora",Color3.fromRGB(100,255,210)},
-    {"🔥","Hell", Color3.fromRGB(200,60,0), {bright=1.1,amb=Color3.fromRGB(120,40,15),out=Color3.fromRGB(160,60,20),fogE=900,fogS=150,fogC=Color3.fromRGB(120,45,20),cc={Brightness=-0.05,Contrast=0.35,Saturation=0.5,TintColor=Color3.fromRGB(255,180,120)},bloom={Intensity=0.9,Size=30,Threshold=0.6}},"🔥 Hell",Color3.fromRGB(255,120,50)},
-    {"💜","Cyber Neon", Color3.fromRGB(130,60,200), {bright=0.7,amb=Color3.fromRGB(50,20,80),out=Color3.fromRGB(70,30,110),cc={Contrast=0.4,Saturation=0.8,TintColor=Color3.fromRGB(230,180,255)},bloom={Intensity=1.4,Size=40,Threshold=0.35}},"💜 Cyber Neon",Color3.fromRGB(220,160,255)},
-    {"🔄","Reset", Color3.fromRGB(170,95,0), {compat=true,bright=1,amb=Color3.fromRGB(70,70,70),out=Color3.fromRGB(70,70,70)},"⚡ Ready",Color3.fromRGB(255,255,0)},
+    {"✨", "RTX Pro",    "Ánh sáng chân thực", Color3.fromRGB(0, 175, 155),   doRTX},
+    {"🌟", "Ultra HDR",  "Tương phản cao",     Color3.fromRGB(195, 155, 0),   doUltra},
+    {"💡", "Fullbright", "Sáng rõ mọi góc",    Color3.fromRGB(175, 150, 15),  doFullbright},
+    {"☀️", "Clear Sky",  "Trời quang nắng đẹp",Color3.fromRGB(45, 145, 205),  function()
+        wBase(); setStatus("☀️ Clear Sky", T.blue)
+        Lighting.Brightness = 2.4; Lighting.Ambient = Color3.fromRGB(90,100,120); Lighting.OutdoorAmbient = Color3.fromRGB(150,165,190)
+        local c = Instance.new("ColorCorrectionEffect", Lighting); c.Brightness = 0.1; c.Contrast = 0.2; c.Saturation = 0.3; c.TintColor = Color3.fromRGB(230,245,255)
+        local sr = Instance.new("SunRaysEffect", Lighting); sr.Intensity = 0.18; sr.Spread = 0.5
+    end},
+    {"🌅", "Sunset",     "Hoàng hôn ấm áp",    Color3.fromRGB(205, 110, 30),  function()
+        wBase(); setStatus("🌅 Sunset", T.gold)
+        Lighting.ClockTime = 17.8; Lighting.Brightness = 1.6; Lighting.Ambient = Color3.fromRGB(160,100,60); Lighting.OutdoorAmbient = Color3.fromRGB(200,130,70)
+        local c = Instance.new("ColorCorrectionEffect", Lighting); c.Brightness = 0.05; c.Contrast = 0.3; c.Saturation = 0.4; c.TintColor = Color3.fromRGB(255,200,140)
+        local bl = Instance.new("BloomEffect", Lighting); bl.Intensity = 0.8; bl.Size = 30; bl.Threshold = 0.7
+        local sr = Instance.new("SunRaysEffect", Lighting); sr.Intensity = 0.25; sr.Spread = 0.6
+    end},
+    {"🌄", "Morning",    "Bình minh dịu nhẹ",  Color3.fromRGB(185, 140, 45),  function()
+        wBase(); setStatus("🌄 Morning", T.gold)
+        Lighting.ClockTime = 6.5; Lighting.Brightness = 1.8; Lighting.Ambient = Color3.fromRGB(120,110,90); Lighting.OutdoorAmbient = Color3.fromRGB(180,160,120)
+        Lighting.FogEnd = 2000; Lighting.FogStart = 500; Lighting.FogColor = Color3.fromRGB(220,200,170)
+        local c = Instance.new("ColorCorrectionEffect", Lighting); c.Brightness = 0.08; c.Contrast = 0.2; c.Saturation = 0.25; c.TintColor = Color3.fromRGB(255,235,190)
+    end},
+    {"🌧️", "Rain",       "Mưa rào u ám",       Color3.fromRGB(55, 110, 185),  function()
+        wBase(); setStatus("🌧️ Rain", T.blue)
+        Lighting.Brightness = 1.2; Lighting.Ambient = Color3.fromRGB(80,90,110); Lighting.OutdoorAmbient = Color3.fromRGB(100,115,140)
+        Lighting.FogEnd = 800; Lighting.FogStart = 200; Lighting.FogColor = Color3.fromRGB(140,150,170)
+        local c = Instance.new("ColorCorrectionEffect", Lighting); c.Brightness = -0.08; c.Contrast = 0.1; c.Saturation = -0.2; c.TintColor = Color3.fromRGB(190,210,255)
+    end},
+    {"⛈️", "Heavy Rain", "Mưa bão lớn",        Color3.fromRGB(40, 75, 150),   function()
+        wBase(); setStatus("⛈️ Heavy Rain", T.blue)
+        Lighting.Brightness = 0.8; Lighting.Ambient = Color3.fromRGB(55,60,80); Lighting.OutdoorAmbient = Color3.fromRGB(70,80,100)
+        Lighting.FogEnd = 400; Lighting.FogStart = 100; Lighting.FogColor = Color3.fromRGB(100,110,140)
+        local c = Instance.new("ColorCorrectionEffect", Lighting); c.Brightness = -0.18; c.Contrast = 0.15; c.Saturation = -0.35; c.TintColor = Color3.fromRGB(160,180,230)
+    end},
+    {"🌙", "Night",      "Ban đêm ánh trăng",  Color3.fromRGB(45, 55, 135),   function()
+        wBase(); setStatus("🌙 Night", T.blue)
+        Lighting.ClockTime = 21.5; Lighting.Brightness = 0.4; Lighting.Ambient = Color3.fromRGB(25,25,50); Lighting.OutdoorAmbient = Color3.fromRGB(35,35,70)
+        Lighting.FogEnd = 700; Lighting.FogStart = 150; Lighting.FogColor = Color3.fromRGB(15,15,40)
+        local c = Instance.new("ColorCorrectionEffect", Lighting); c.Brightness = -0.15; c.Contrast = 0.2; c.Saturation = -0.15; c.TintColor = Color3.fromRGB(130,150,230)
+    end},
+    {"🌑", "Midnight",   "Nửa đêm tĩnh mịch",  Color3.fromRGB(28, 30, 82),    function()
+        wBase(); setStatus("🌑 Midnight", T.blue)
+        Lighting.ClockTime = 0; Lighting.Brightness = 0.1; Lighting.Ambient = Color3.fromRGB(10,10,25); Lighting.OutdoorAmbient = Color3.fromRGB(14,14,34)
+        Lighting.FogEnd = 350; Lighting.FogStart = 80; Lighting.FogColor = Color3.fromRGB(5,5,15)
+        local c = Instance.new("ColorCorrectionEffect", Lighting); c.Brightness = -0.25; c.Contrast = 0.1; c.Saturation = -0.3; c.TintColor = Color3.fromRGB(90,100,190)
+    end},
+    {"🌫️", "Dense Fog",  "Sương mù dày đặc",   Color3.fromRGB(105, 110, 125), function()
+        wBase(); setStatus("🌫️ Dense Fog", T.txt)
+        Lighting.Brightness = 1.4; Lighting.Ambient = Color3.fromRGB(160,160,165); Lighting.OutdoorAmbient = Color3.fromRGB(170,170,175)
+        Lighting.FogEnd = 250; Lighting.FogStart = 30; Lighting.FogColor = Color3.fromRGB(200,200,205)
+        local c = Instance.new("ColorCorrectionEffect", Lighting); c.Brightness = 0.05; c.Contrast = -0.05; c.Saturation = -0.3
+    end},
+    {"❄️", "Snow",       "Tuyết lạnh mùa đông",Color3.fromRGB(95, 145, 195),  function()
+        wBase(); setStatus("❄️ Snow", T.cyan)
+        Lighting.Brightness = 2.0; Lighting.Ambient = Color3.fromRGB(160,175,200); Lighting.OutdoorAmbient = Color3.fromRGB(190,205,225)
+        Lighting.FogEnd = 700; Lighting.FogStart = 200; Lighting.FogColor = Color3.fromRGB(210,220,240)
+        local c = Instance.new("ColorCorrectionEffect", Lighting); c.Brightness = 0.12; c.Contrast = 0.05; c.Saturation = -0.25; c.TintColor = Color3.fromRGB(220,235,255)
+    end},
+    {"🌈", "Vibrant",    "Màu sắc rực rỡ",     Color3.fromRGB(160, 75, 185),  function()
+        wBase(); setStatus("🌈 Vibrant", T.pink)
+        Lighting.Brightness = 2.1; Lighting.Ambient = Color3.fromRGB(100,110,130); Lighting.OutdoorAmbient = Color3.fromRGB(140,155,175)
+        local c = Instance.new("ColorCorrectionEffect", Lighting); c.Brightness = 0.08; c.Contrast = 0.18; c.Saturation = 0.65; c.TintColor = Color3.fromRGB(245,235,255)
+        local bl = Instance.new("BloomEffect", Lighting); bl.Intensity = 0.6; bl.Size = 22; bl.Threshold = 0.85
+    end},
 }
-for i,d in ipairs(wDefs) do
-    mkBtn(d[1], d[2], d[3], wScroll, i, function() applyWeather(d[4], d[5], d[6]) end)
+
+for i, d in ipairs(wDefs) do
+    mkCardBtn(d[1], d[2], d[3], d[4], wScroll, i, d[5])
 end
 
--- ===================== TAB 2: PERFORMANCE =====================
-local pScroll = mkScroll(Color3.fromRGB(0,140,255))
+-- ============================================================
+-- TAB 2: TỐI ƯU FPS (AN TOÀN & KHÔI PHỤC ĐƯỢC)
+-- ============================================================
+local pScroll = mkGridScroll(T.pink)
 
-local function doSmart()
-    statusLbl.Text="🧠 Smart"; statusLbl.TextColor3=Color3.fromRGB(255,200,0)
-    local lv = fps<20 and 3 or fps<35 and 2 or 1
-    Lighting.GlobalShadows=false
-    Lighting.Technology = lv>=2 and Enum.Technology.Compatibility or Enum.Technology.ShadowMap
-    for _,o in ipairs(Workspace:GetDescendants()) do pcall(function()
-        if o:IsA("ParticleEmitter") then o.Rate=math.min(o.Rate,lv==3 and 5 or lv==2 and 15 or 25)
-        elseif o:IsA("MeshPart") then o.RenderFidelity=Enum.RenderFidelity.Performance
-        elseif o:IsA("BasePart") then o.CastShadow=false end
-    end) end
-    if lv==3 then clearFX() end
-end
-local function doExtreme()
-    statusLbl.Text="🚀 Extreme"; statusLbl.TextColor3=Color3.fromRGB(255,69,0)
-    clearFX(); Lighting.Technology=Enum.Technology.Compatibility; Lighting.GlobalShadows=false
-    Lighting.ShadowSoftness=0; Lighting.Brightness=1.5; Lighting.ExposureCompensation=0
-    Lighting.Ambient=Color3.fromRGB(190,190,190); Lighting.OutdoorAmbient=Color3.fromRGB(190,190,190)
-    Lighting.FogEnd=100000; Lighting.FogStart=0
-    for _,o in ipairs(Workspace:GetDescendants()) do pcall(function()
-        if o:IsA("BasePart") then o.Material=Enum.Material.SmoothPlastic;o.CastShadow=false;o.TopSurface=Enum.SurfaceType.Smooth;o.BottomSurface=Enum.SurfaceType.Smooth
-        elseif o:IsA("MeshPart") then o.RenderFidelity=Enum.RenderFidelity.Performance;o.TextureID=""
-        elseif o:IsA("UnionOperation") then o.UsePartColor=true;o.RenderFidelity=Enum.RenderFidelity.Performance
-        elseif o:IsA("ParticleEmitter") then o.Rate=math.min(o.Rate,4);o.Lifetime=NumberRange.new(0.2,0.5)
-        elseif o:IsA("Fire") or o:IsA("Smoke") then o.Enabled=false
-        elseif o:IsA("Decal") or o:IsA("Texture") then o.Transparency=1 end
-    end) end
-    for i=1,12 do task.wait(0.05); pcall(function() collectgarbage("collect") end) end
-    pcall(function() SoundService.AmbientReverb=Enum.ReverbType.NoReverb end)
-end
-local function doAntiLag()
-    statusLbl.Text="🛡️ Anti-Lag"; statusLbl.TextColor3=Color3.fromRGB(0,255,100)
-    for _,o in ipairs(Workspace:GetDescendants()) do pcall(function()
-        if o:IsA("ParticleEmitter") then
-            if o.Rate>60 then o:Destroy() elseif o.Rate>20 then o.Rate=8;o.Lifetime=NumberRange.new(0.3,0.8) end
-        elseif o:IsA("Fire") then if o.Size>8 then o:Destroy() elseif o.Size>3 then o.Size=2 end
-        elseif o:IsA("Smoke") then if o.Size>6 then o:Destroy() elseif o.Size>2 then o.Size=1 end
-        elseif o:IsA("Explosion") then o.Visible=false
-        elseif o:IsA("Beam") or o:IsA("Trail") then o.Enabled=false
-        elseif o:IsA("Sound") then if o.Volume>0.7 and not o.Playing then o.Volume=0.2 end
-        elseif o:IsA("BasePart") then o.CastShadow=false
-        elseif o:IsA("MeshPart") then o.RenderFidelity=Enum.RenderFidelity.Performance end
-    end) end
-    Lighting.GlobalShadows=false; Lighting.ShadowSoftness=0
-    for _,e in ipairs(Lighting:GetChildren()) do pcall(function()
-        if e:IsA("DepthOfFieldEffect") then e:Destroy()
-        elseif e:IsA("BloomEffect") and e.Intensity>1 then e.Intensity=0.5
-        elseif e:IsA("SunRaysEffect") and e.Intensity>0.3 then e.Intensity=0.15 end
-    end) end
-    for i=1,18 do task.wait(0.04); pcall(function() collectgarbage("collect") end) end
-    pcall(function() SoundService.AmbientReverb=Enum.ReverbType.NoReverb; SoundService.DopplerScale=0 end)
-end
-local function doClean()
-    statusLbl.Text="🧹 Dọn map"; statusLbl.TextColor3=Color3.fromRGB(150,220,255)
-    local n=0
-    for _,o in ipairs(Workspace:GetDescendants()) do pcall(function()
-        if o:IsA("Decal") or o:IsA("Texture") then o:Destroy(); n+=1
-        elseif (o:IsA("Beam") or o:IsA("Trail")) and not o.Enabled then o:Destroy() end
-    end) end
-    statusLbl.Text = "🧹 Đã dọn " .. n .. " decal/texture"
-end
-local function doNoFog()
-    statusLbl.Text="🌫️ Tắt sương"; statusLbl.TextColor3=Color3.fromRGB(180,180,180)
-    Lighting.FogEnd=100000; Lighting.FogStart=0
-end
-local function doReset()
-    clearFX()
-    Lighting.Brightness=1; Lighting.Ambient=Color3.fromRGB(70,70,70); Lighting.OutdoorAmbient=Color3.fromRGB(70,70,70)
-    Lighting.Technology=Enum.Technology.Compatibility; Lighting.GlobalShadows=false
-    Lighting.FogEnd=100000; Lighting.FogStart=0; Lighting.ExposureCompensation=0
-    statusLbl.Text="⚡ Ready"; statusLbl.TextColor3=Color3.fromRGB(255,255,0)
-end
-
-mkBtn("🧠","Smart",    Color3.fromRGB(200,150,0), pScroll,1,doSmart)
-mkBtn("🚀","Extreme",  Color3.fromRGB(210,55,0),  pScroll,2,doExtreme)
-mkBtn("🛡️","Anti-Lag", Color3.fromRGB(0,180,80),   pScroll,3,doAntiLag)
-mkBtn("🧹","Dọn Map",  Color3.fromRGB(90,130,170), pScroll,4,doClean)
-mkBtn("🌫️","Tắt Sương",Color3.fromRGB(130,130,145),pScroll,5,doNoFog)
-mkBtn("🔄","Reset All",Color3.fromRGB(170,95,0),   pScroll,6,doReset)
-
--- ===================== TAB 3: CUSTOM =====================
-local cScroll = Instance.new("ScrollingFrame",content)
-cScroll.Size = UDim2.new(1,0,1,0); cScroll.BackgroundTransparency = 1; cScroll.BorderSizePixel = 0
-cScroll.ScrollBarThickness = 4; cScroll.ScrollBarImageColor3 = Color3.fromRGB(100,200,100)
-cScroll.Visible = false; cScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-cScroll.CanvasSize = UDim2.new(0,0,0,0)
-
-local cY = 4
-local lv = {brightness=1,contrast=0,saturation=0,bloomI=0,bloomS=24,bloomT=0.9,srI=0,srS=0.5,shadow=0,exposure=0,tintR=255,tintG=255,tintB=255,ambR=70,ambG=70,ambB=70,outR=70,outG=70,outB=70}
-
-local function mkInput(lblTxt,min,max,default,onSet)
-    local row = Instance.new("Frame",cScroll)
-    row.Size = UDim2.new(1,-12,0,30); row.Position = UDim2.new(0,6,0,cY)
-    row.BackgroundColor3 = Color3.fromRGB(26,26,40); row.BorderSizePixel = 0
-    Instance.new("UICorner",row).CornerRadius = UDim.new(0,8)
-    local lbl = Instance.new("TextLabel",row)
-    lbl.Size = UDim2.new(0.53,0,1,0); lbl.Position = UDim2.new(0,6,0,0)
-    lbl.BackgroundTransparency = 1; lbl.Text = lblTxt; lbl.TextColor3 = Color3.fromRGB(195,195,195)
-    lbl.TextScaled = true; lbl.Font = Enum.Font.GothamBold; lbl.TextXAlignment = Enum.TextXAlignment.Left
-    local box = Instance.new("TextBox",row)
-    box.Size = UDim2.new(0.27,0,0.72,0); box.Position = UDim2.new(0.54,0,0.14,0)
-    box.BackgroundColor3 = Color3.fromRGB(38,38,58); box.Text = tostring(default)
-    box.TextColor3 = Color3.fromRGB(255,255,100); box.TextScaled = true; box.Font = Enum.Font.GothamBold
-    box.ClearTextOnFocus = false; box.BorderSizePixel = 0
-    Instance.new("UICorner",box).CornerRadius = UDim.new(0,6)
-    local setBtn = Instance.new("TextButton",row)
-    setBtn.Size = UDim2.new(0.16,0,0.72,0); setBtn.Position = UDim2.new(0.83,0,0.14,0)
-    setBtn.BackgroundColor3 = Color3.fromRGB(220,0,90); setBtn.Text = "SET"
-    setBtn.TextColor3 = Color3.new(1,1,1); setBtn.TextScaled = true; setBtn.Font = Enum.Font.GothamBold
-    setBtn.BorderSizePixel = 0; Instance.new("UICorner",setBtn).CornerRadius = UDim.new(0,6)
-    setBtn.MouseButton1Click:Connect(function()
-        local v = tonumber(box.Text)
-        if v then
-            v = math.clamp(v,min,max); box.Text = tostring(v); onSet(v)
-            TweenService:Create(setBtn,TweenInfo.new(0.12),{BackgroundColor3=Color3.fromRGB(0,200,80)}):Play()
-            task.delay(0.35,function() TweenService:Create(setBtn,TweenInfo.new(0.12),{BackgroundColor3=Color3.fromRGB(220,0,90)}):Play() end)
-        end
-    end)
-    cY = cY + 34
-end
-local function mkSec(txt)
-    local f = Instance.new("TextLabel",cScroll)
-    f.Size = UDim2.new(1,-12,0,20); f.Position = UDim2.new(0,6,0,cY)
-    f.BackgroundTransparency = 1; f.Text = txt; f.TextColor3 = Color3.fromRGB(255,200,0)
-    f.TextScaled = true; f.Font = Enum.Font.GothamBold; f.TextXAlignment = Enum.TextXAlignment.Left
-    cY = cY + 23
-end
-
-mkSec("☀️ LIGHTING")
-mkInput("Brightness (0.1-10)", 0.1,10,1, function(v) lv.brightness=v end)
-mkInput("Exposure (-5 to 5)",  -5,5,0,  function(v) lv.exposure=v end)
-mkSec("🎨 COLOR")
-mkInput("Contrast (0-5)", 0,5,0, function(v) lv.contrast=v end)
-mkInput("Saturation (0-5)", 0,5,0, function(v) lv.saturation=v end)
-mkInput("Tint R (0-255)", 0,255,255, function(v) lv.tintR=v end)
-mkInput("Tint G (0-255)", 0,255,255, function(v) lv.tintG=v end)
-mkInput("Tint B (0-255)", 0,255,255, function(v) lv.tintB=v end)
-mkSec("✨ BLOOM")
-mkInput("Bloom Intensity (0-10)", 0,10,0, function(v) lv.bloomI=v end)
-mkInput("Bloom Size (1-50)", 1,50,24, function(v) lv.bloomS=v end)
-mkInput("Bloom Threshold (0-2)", 0,2,0.9, function(v) lv.bloomT=v end)
-mkSec("☀️ SUN RAYS")
-mkInput("Sun Rays (0-1)", 0,1,0, function(v) lv.srI=v end)
-mkInput("Spread (0-1)", 0,1,0.5, function(v) lv.srS=v end)
-mkSec("🌑 SHADOW")
-mkInput("Shadow Softness (0-1)", 0,1,0, function(v) lv.shadow=v end)
-mkSec("🌙 AMBIENT")
-mkInput("Ambient R (0-255)", 0,255,70, function(v) lv.ambR=v end)
-mkInput("Ambient G (0-255)", 0,255,70, function(v) lv.ambG=v end)
-mkInput("Ambient B (0-255)", 0,255,70, function(v) lv.ambB=v end)
-mkInput("Outdoor R (0-255)", 0,255,70, function(v) lv.outR=v end)
-mkInput("Outdoor G (0-255)", 0,255,70, function(v) lv.outG=v end)
-mkInput("Outdoor B (0-255)", 0,255,70, function(v) lv.outB=v end)
-
-local applyBtn = Instance.new("TextButton",cScroll)
-applyBtn.Size = UDim2.new(1,-12,0,38); applyBtn.Position = UDim2.new(0,6,0,cY)
-applyBtn.BackgroundColor3 = Color3.fromRGB(220,0,90); applyBtn.Text = "✅ ÁP DỤNG TẤT CẢ"
-applyBtn.TextColor3 = Color3.new(1,1,1); applyBtn.TextScaled = true; applyBtn.Font = Enum.Font.GothamBold
-applyBtn.BorderSizePixel = 0; Instance.new("UICorner",applyBtn).CornerRadius = UDim.new(0,10)
-cY = cY + 46
-
-local function applyCustom(name)
-    pcall(function()
-        clearFX()
-        Lighting.Brightness=lv.brightness; Lighting.Technology=Enum.Technology.Future
-        Lighting.GlobalShadows=true; Lighting.ShadowSoftness=lv.shadow
-        Lighting.ExposureCompensation=lv.exposure
-        Lighting.Ambient=Color3.fromRGB(lv.ambR,lv.ambG,lv.ambB)
-        Lighting.OutdoorAmbient=Color3.fromRGB(lv.outR,lv.outG,lv.outB)
-        if lv.contrast~=0 or lv.saturation~=0 or lv.tintR~=255 or lv.tintG~=255 or lv.tintB~=255 then
-            local c=Instance.new("ColorCorrectionEffect",Lighting)
-            c.Contrast=lv.contrast;c.Saturation=lv.saturation;c.Brightness=0
-            c.TintColor=Color3.fromRGB(lv.tintR,lv.tintG,lv.tintB)
-        end
-        if lv.bloomI>0 then
-            local bl=Instance.new("BloomEffect",Lighting);bl.Intensity=lv.bloomI;bl.Size=lv.bloomS;bl.Threshold=lv.bloomT
-        end
-        if lv.srI>0 then
-            local sr=Instance.new("SunRaysEffect",Lighting);sr.Intensity=lv.srI;sr.Spread=lv.srS
-        end
-        statusLbl.Text = "🎛️ "..name; statusLbl.TextColor3=Color3.fromRGB(100,255,100)
-    end)
-end
-applyBtn.MouseButton1Click:Connect(function()
-    applyCustom("Custom")
-    TweenService:Create(applyBtn,TweenInfo.new(0.12),{BackgroundColor3=Color3.fromRGB(0,200,80)}):Play()
-    task.delay(0.5,function() TweenService:Create(applyBtn,TweenInfo.new(0.15),{BackgroundColor3=Color3.fromRGB(220,0,90)}):Play() end)
-end)
-
-mkSec("💾 PRESET MẪU")
-local presetDefs = {
-    {name="🏙️ Cinematic",   v={brightness=1.8,contrast=0.5,saturation=0.3,bloomI=0.4,bloomS=22,bloomT=1.0,srI=0,srS=0.5,shadow=0.25,exposure=0.05,tintR=220,tintG=230,tintB=255,ambR=45,ambG=50,ambB=65,outR=110,outG=130,outB=160}},
-    {name="🎮 Gaming",       v={brightness=2.0,contrast=0.15,saturation=0.2,bloomI=0.3,bloomS=18,bloomT=1.0,srI=0,srS=0.5,shadow=0.05,exposure=0.05,tintR=255,tintG=255,tintB=255,ambR=75,ambG=75,ambB=90,outR=120,outG=120,outB=145}},
-    {name="🌃 Night City",   v={brightness=0.4,contrast=0.3,saturation=0.8,bloomI=1.2,bloomS=35,bloomT=0.5,srI=0,srS=0.5,shadow=0.1,exposure=-0.1,tintR=180,tintG=160,tintB=255,ambR=20,ambG=15,ambB=45,outR=30,outG=25,outB=60}},
-    {name="🌅 Warm",         v={brightness=2.0,contrast=0.3,saturation=0.45,bloomI=0.7,bloomS=28,bloomT=0.75,srI=0.2,srS=0.55,shadow=0.2,exposure=0.08,tintR=255,tintG=210,tintB=160,ambR=150,ambG=100,ambB=60,outR=200,outG=140,outB=80}},
-    {name="🧊 Cold",         v={brightness=1.8,contrast=0.2,saturation=-0.1,bloomI=0.3,bloomS=20,bloomT=0.9,srI=0.08,srS=0.4,shadow=0.15,exposure=0,tintR=200,tintG=220,tintB=255,ambR=80,ambG=95,ambB=130,outR=130,outG=150,outB=190}},
-    {name="🔥 Cyberpunk",    v={brightness=0.6,contrast=0.6,saturation=1.2,bloomI=1.8,bloomS=42,bloomT=0.3,srI=0,srS=0.5,shadow=0.05,exposure=-0.05,tintR=255,tintG=80,tintB=200,ambR=15,ambG=10,ambB=40,outR=25,outG=15,outB=60}},
-    {name="🌿 Nature",       v={brightness=2.2,contrast=0.2,saturation=0.5,bloomI=0.4,bloomS=22,bloomT=0.9,srI=0.1,srS=0.45,shadow=0.2,exposure=0.05,tintR=230,tintG=255,tintB=220,ambR=70,ambG=90,ambB=60,outR=120,outG=150,outB=100}},
-    {name="🏜️ Desert",       v={brightness=2.8,contrast=0.35,saturation=0.4,bloomI=0.5,bloomS=25,bloomT=0.7,srI=0.3,srS=0.7,shadow=0.1,exposure=0.15,tintR=255,tintG=235,tintB=180,ambR=180,ambG=155,ambB=90,outR=220,outG=195,outB=130}},
-    {name="🌊 Ocean",        v={brightness=1.9,contrast=0.15,saturation=0.35,bloomI=0.35,bloomS=20,bloomT=0.95,srI=0.12,srS=0.5,shadow=0.18,exposure=0.05,tintR=200,tintG=235,tintB=255,ambR=65,ambG=100,ambB=140,outR=110,outG=155,outB=200}},
-    {name="🌸 Sakura",       v={brightness=2.2,contrast=0.1,saturation=0.3,bloomI=0.6,bloomS=26,bloomT=0.85,srI=0.08,srS=0.4,shadow=0.12,exposure=0.08,tintR=255,tintG=220,tintB=235,ambR=140,ambG=100,ambB=120,outR=200,outG=160,outB=180}},
-    {name="🎬 Film Noir",    v={brightness=1.2,contrast=0.7,saturation=-0.6,bloomI=0.2,bloomS=18,bloomT=1.2,srI=0,srS=0.5,shadow=0.4,exposure=-0.15,tintR=220,tintG=215,tintB=200,ambR=30,ambG=28,ambB=25,outR=60,outG=58,outB=55}},
-    {name="☢️ Apocalypse",   v={brightness=1.4,contrast=0.5,saturation=0.3,bloomI=0.6,bloomS=30,bloomT=0.6,srI=0.15,srS=0.6,shadow=0.1,exposure=0,tintR=255,tintG=160,tintB=80,ambR=120,ambG=80,ambB=30,outR=180,outG=110,outB=40}},
-}
-for _,pre in ipairs(presetDefs) do
-    local pb = Instance.new("TextButton",cScroll)
-    pb.Size = UDim2.new(1,-12,0,30); pb.Position = UDim2.new(0,6,0,cY)
-    pb.BackgroundColor3 = Color3.fromRGB(35,35,55); pb.Text = pre.name
-    pb.TextColor3 = Color3.fromRGB(220,220,220); pb.TextScaled = true; pb.Font = Enum.Font.GothamBold
-    pb.BorderSizePixel = 0; Instance.new("UICorner",pb).CornerRadius = UDim.new(0,9)
-    pb.MouseButton1Click:Connect(function()
-        for k,v in pairs(pre.v) do lv[k]=v end
-        TweenService:Create(pb,TweenInfo.new(0.15),{BackgroundColor3=Color3.fromRGB(0,160,80)}):Play()
-        task.delay(0.5,function() TweenService:Create(pb,TweenInfo.new(0.15),{BackgroundColor3=Color3.fromRGB(35,35,55)}):Play() end)
-        applyCustom(pre.name)
-    end)
-    cY = cY + 34
-end
-
--- ===================== TAB 4: MISC (mới) =====================
-local mScroll = Instance.new("ScrollingFrame",content)
-mScroll.Size = UDim2.new(1,0,1,0); mScroll.BackgroundTransparency = 1; mScroll.BorderSizePixel = 0
-mScroll.ScrollBarThickness = 4; mScroll.ScrollBarImageColor3 = Color3.fromRGB(255,180,60)
-mScroll.Visible = false; mScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-mScroll.CanvasSize = UDim2.new(0,0,0,0)
-
-local mY = 4
-local function mRow(txt)
-    local row = Instance.new("Frame",mScroll)
-    row.Size = UDim2.new(1,-12,0,32); row.Position = UDim2.new(0,6,0,mY)
-    row.BackgroundColor3 = Color3.fromRGB(26,26,40); row.BorderSizePixel = 0
-    Instance.new("UICorner",row).CornerRadius = UDim.new(0,8)
-    local lbl = Instance.new("TextLabel",row)
-    lbl.Size = UDim2.new(0.5,0,1,0); lbl.Position = UDim2.new(0,6,0,0)
-    lbl.BackgroundTransparency = 1; lbl.Text = txt; lbl.TextColor3 = Color3.fromRGB(195,195,195)
-    lbl.TextScaled = true; lbl.Font = Enum.Font.GothamBold; lbl.TextXAlignment = Enum.TextXAlignment.Left
-    mY = mY + 36
-    return row
-end
-local function mBtn(parent, txt, col, fn)
-    local b = Instance.new("TextButton",parent)
-    b.Size = UDim2.new(0.44,0,0.74,0); b.Position = UDim2.new(0.54,0,0.13,0)
-    b.BackgroundColor3 = col; b.Text = txt; b.TextColor3 = Color3.new(1,1,1)
-    b.TextScaled = true; b.Font = Enum.Font.GothamBold; b.BorderSizePixel = 0
-    Instance.new("UICorner",b).CornerRadius = UDim.new(0,7)
-    b.MouseButton1Click:Connect(function() pcall(fn) end)
-    return b
-end
-
--- Camera FOV
-local fovRow = mRow("🎥 Camera FOV (30-120)")
-local fovBox = Instance.new("TextBox", fovRow)
-fovBox.Size = UDim2.new(0.2,0,0.74,0); fovBox.Position = UDim2.new(0.54,0,0.13,0)
-fovBox.BackgroundColor3 = Color3.fromRGB(38,38,58); fovBox.Text = "70"
-fovBox.TextColor3 = Color3.fromRGB(255,255,100); fovBox.TextScaled = true; fovBox.Font = Enum.Font.GothamBold
-fovBox.ClearTextOnFocus = false; fovBox.BorderSizePixel = 0
-Instance.new("UICorner",fovBox).CornerRadius = UDim.new(0,6)
-mBtn(fovRow, "ÁP DỤNG", Color3.fromRGB(220,0,90), function()
-    local v = tonumber(fovBox.Text)
-    if v then workspace.CurrentCamera.FieldOfView = math.clamp(v,30,120)
-        statusLbl.Text="🎥 FOV: "..math.clamp(v,30,120); statusLbl.TextColor3=Color3.fromRGB(255,220,100) end
-end)
-
--- Time of day
-local timeRow = mRow("🕒 Giờ trong ngày (0-24)")
-local timeBox = Instance.new("TextBox", timeRow)
-timeBox.Size = UDim2.new(0.2,0,0.74,0); timeBox.Position = UDim2.new(0.54,0,0.13,0)
-timeBox.BackgroundColor3 = Color3.fromRGB(38,38,58); timeBox.Text = "14"
-timeBox.TextColor3 = Color3.fromRGB(255,255,100); timeBox.TextScaled = true; timeBox.Font = Enum.Font.GothamBold
-timeBox.ClearTextOnFocus = false; timeBox.BorderSizePixel = 0
-Instance.new("UICorner",timeBox).CornerRadius = UDim.new(0,6)
-mBtn(timeRow, "ÁP DỤNG", Color3.fromRGB(220,0,90), function()
-    local v = tonumber(timeBox.Text)
-    if v then Lighting.ClockTime = math.clamp(v,0,24)
-        statusLbl.Text="🕒 ClockTime: "..Lighting.ClockTime; statusLbl.TextColor3=Color3.fromRGB(255,220,100) end
-end)
-
--- Quality level
-local qRow = mRow("🔆 Chất lượng đồ họa (1-21)")
-local qBox = Instance.new("TextBox", qRow)
-qBox.Size = UDim2.new(0.2,0,0.74,0); qBox.Position = UDim2.new(0.54,0,0.13,0)
-qBox.BackgroundColor3 = Color3.fromRGB(38,38,58); qBox.Text = "10"
-qBox.TextColor3 = Color3.fromRGB(255,255,100); qBox.TextScaled = true; qBox.Font = Enum.Font.GothamBold
-qBox.ClearTextOnFocus = false; qBox.BorderSizePixel = 0
-Instance.new("UICorner",qBox).CornerRadius = UDim.new(0,6)
-mBtn(qRow, "ÁP DỤNG", Color3.fromRGB(220,0,90), function()
-    local v = tonumber(qBox.Text)
-    if v then
-        pcall(function() settings().Rendering.QualityLevel = Enum.QualityLevel["Level" .. tostring(math.clamp(math.floor(v),1,21) - 1)] end)
-        statusLbl.Text="🔆 Quality: "..math.clamp(math.floor(v),1,21); statusLbl.TextColor3=Color3.fromRGB(255,220,100)
-    end
-end)
-
--- Toggle blur (DOF)
-local blurOn = false
-local blurRow = mRow("🌁 Hiệu ứng Blur (DOF)")
-mBtn(blurRow, "BẬT/TẮT", Color3.fromRGB(90,60,160), function()
-    blurOn = not blurOn
-    local dof = Lighting:FindFirstChildOfClass("DepthOfFieldEffect")
-    if blurOn and not dof then
-        local d = Instance.new("DepthOfFieldEffect", Lighting)
-        d.FarIntensity = 0.3; d.FocusDistance = 20; d.InFocusRadius = 10; d.NearIntensity = 0
-    elseif not blurOn and dof then
-        dof:Destroy()
-    end
-    statusLbl.Text = blurOn and "🌁 Blur: ON" or "🌁 Blur: OFF"
-    statusLbl.TextColor3 = Color3.fromRGB(180,160,255)
-end)
-
--- Toggle shadows quick
-local shRow = mRow("🌗 Bóng đổ toàn cục")
-mBtn(shRow, "BẬT/TẮT", Color3.fromRGB(80,80,100), function()
-    Lighting.GlobalShadows = not Lighting.GlobalShadows
-    statusLbl.Text = Lighting.GlobalShadows and "🌗 Shadows: ON" or "🌗 Shadows: OFF"
-    statusLbl.TextColor3 = Color3.fromRGB(200,200,200)
-end)
-
--- Screenshot flash
-local flashRow = mRow("📸 Flash màn hình")
-mBtn(flashRow, "CHỤP ⚡", Color3.fromRGB(230,180,0), function()
-    local flash = Instance.new("Frame", gui)
-    flash.Size = UDim2.new(1,0,1,0); flash.BackgroundColor3 = Color3.new(1,1,1)
-    flash.BackgroundTransparency = 0; flash.BorderSizePixel = 0; flash.ZIndex = 100
-    TweenService:Create(flash, TweenInfo.new(0.6), {BackgroundTransparency = 1}):Play()
-    task.delay(0.65, function() flash:Destroy() end)
-    statusLbl.Text = "📸 Flash!"; statusLbl.TextColor3 = Color3.fromRGB(255,240,150)
-end)
-
--- Accent theme cycle
-local accentRow = mRow("🎨 Màu chủ đạo UI")
-local accents = {
-    Color3.fromRGB(255,0,100), Color3.fromRGB(0,140,255), Color3.fromRGB(0,200,130),
-    Color3.fromRGB(255,170,0), Color3.fromRGB(160,80,255), Color3.fromRGB(255,80,60),
-}
-local accIdx = 1
-mBtn(accentRow, "ĐỔI MÀU 🎨", Color3.fromRGB(120,60,160), function()
-    accIdx = accIdx % #accents + 1
-    local col = accents[accIdx]
-    local h = header:FindFirstChildOfClass("UIGradient")
-    if h then h.Color = ColorSequence.new(col, Color3.fromRGB(math.floor(col.R*120), math.floor(col.G*120), math.floor(col.B*120))) end
-    glow.BackgroundColor3 = col
-    startGlow()
-    for id, t in pairs(tabBtns) do t.col = col end
-    switchTab(curTab)
-    statusLbl.Text = "🎨 Đổi màu UI"; statusLbl.TextColor3 = col
-end)
-
--- UI scale
-local scaleRow = mRow("📏 Kích thước UI")
-local uiScale = Instance.new("UIScale", main); uiScale.Scale = 1
-mBtn(scaleRow, "0.8x / 1x / 1.2x", Color3.fromRGB(70,110,150), function()
-    uiScale.Scale = uiScale.Scale >= 1.19 and 0.8 or uiScale.Scale >= 0.99 and 1.2 or 1
-    statusLbl.Text = "📏 UI Scale: " .. uiScale.Scale .. "x"
-    statusLbl.TextColor3 = Color3.fromRGB(180,200,255)
-end)
-
--- ===================== TAB SWITCH =====================
-function switchTab(tab)
-    curTab = tab
-    wScroll.Visible = tab=="weather"
-    pScroll.Visible = tab=="performance"
-    cScroll.Visible = tab=="custom"
-    mScroll.Visible = tab=="misc"
-    local off = Color3.fromRGB(55,55,75)
-    local offT = Color3.fromRGB(150,150,150)
-    for id, t in pairs(tabBtns) do
-        local active = id == tab
-        t.btn.BackgroundColor3 = active and t.col or off
-        t.btn.TextColor3 = active and Color3.new(1,1,1) or offT
-    end
-end
-tabBtns.weather.btn.MouseButton1Click:Connect(function() switchTab("weather") end)
-tabBtns.performance.btn.MouseButton1Click:Connect(function() switchTab("performance") end)
-tabBtns.custom.btn.MouseButton1Click:Connect(function() switchTab("custom") end)
-tabBtns.misc.btn.MouseButton1Click:Connect(function() switchTab("misc") end)
-
--- FPS counter (fixed divide-by-zero)
-local fc, lt = 0, tick()
-RunService.Heartbeat:Connect(function()
-    fc += 1
-    if fc >= 30 then
-        local elapsed = tick() - lt
-        fps = elapsed > 0 and math.floor(fc / elapsed) or fps
-        lt = tick(); fc = 0
-        fpsLbl.Text = "📊 FPS: " .. fps
-        fpsLbl.TextColor3 = fps>=50 and Color3.fromRGB(0,255,100) or fps>=30 and Color3.fromRGB(255,255,0) or Color3.fromRGB(255,60,60)
-    end
-end)
-
--- Minimize to floating bolt
-closeBtn.MouseButton1Click:Connect(function()
-    uiVisible = not uiVisible
-    if not uiVisible then
-        main:TweenPosition(UDim2.new(0.5,-220,0,-400),"Out","Back",0.45,true)
-        task.delay(0.45,function() main.Visible=false end)
-        local fb=Instance.new("TextButton",gui)
-        fb.Size=UDim2.new(0,46,0,46); fb.Position=UDim2.new(1,-56,0,10)
-        fb.BackgroundColor3=ACCENT; fb.Text="⚡"; fb.TextScaled=true; fb.Font=Enum.Font.GothamBold
-        fb.TextColor3=Color3.new(1,1,1); fb.BorderSizePixel=0
-        Instance.new("UICorner",fb).CornerRadius=UDim.new(0,23)
-        local ft = TweenService:Create(fb,TweenInfo.new(1.5,Enum.EasingStyle.Sine,Enum.EasingDirection.InOut,-1,true),{BackgroundColor3=Color3.fromRGB(0,120,255)})
-        ft:Play()
-        fb.MouseButton1Click:Connect(function()
-            uiVisible=true; main.Visible=true
-            main:TweenPosition(UDim2.new(0.5,-220,0.5,-180),"Out","Back",0.55,true)
-            fb:Destroy()
+local function doSmart(levelOverride)
+    setStatus("🧠 Smart FPS", T.gold)
+    local lv = levelOverride or (fps < 25 and 3 or fps < 42 and 2 or 1)
+    Lighting.GlobalShadows = false
+    Lighting.Technology    = (lv >= 2) and Enum.Technology.Compatibility or Enum.Technology.ShadowMap
+    for _, o in ipairs(Workspace:GetDescendants()) do
+        pcall(function()
+            if o:IsA("ParticleEmitter") then
+                cacheProps(o, {"Rate"})
+                o.Rate = math.min(o.Rate, lv == 3 and 4 or lv == 2 and 12 or 25)
+            elseif o:IsA("MeshPart") then
+                cacheProps(o, {"RenderFidelity"})
+                o.RenderFidelity = Enum.RenderFidelity.Performance
+            elseif o:IsA("BasePart") then
+                cacheProps(o, {"CastShadow"})
+                o.CastShadow = false
+            end
         end)
     end
-end)
-
--- Hotkeys
-local function doFullbright() applyWeather({compat=true,bright=3.5,amb=Color3.fromRGB(220,220,220),out=Color3.fromRGB(235,235,235),cc={Brightness=0.08,Contrast=0.05,Saturation=0.05}}, "💡 Fullbright", Color3.fromRGB(255,255,0)) end
-local function doRTX() applyWeather(wDefs[1][4], wDefs[1][5], wDefs[1][6]) end
-local function doUltra() applyWeather(wDefs[2][4], wDefs[2][5], wDefs[2][6]) end
-local function doGaming()
-    statusLbl.Text="🎮 Gaming"; statusLbl.TextColor3=Color3.fromRGB(255,100,255)
-    clearFX(); Lighting.Brightness=2.0; Lighting.Ambient=Color3.fromRGB(75,75,90); Lighting.OutdoorAmbient=Color3.fromRGB(120,120,145)
-    Lighting.Technology=Enum.Technology.ShadowMap; Lighting.GlobalShadows=true; Lighting.ShadowSoftness=0.05; Lighting.ExposureCompensation=0.05
-    local c=Instance.new("ColorCorrectionEffect",Lighting); c.Brightness=0.05; c.Contrast=0.15; c.Saturation=0.2
-    local bl=Instance.new("BloomEffect",Lighting); bl.Intensity=0.3; bl.Size=18; bl.Threshold=1.0
+    if lv == 3 then clearFX() end
 end
-UserInputService.InputBegan:Connect(function(i,gp)
-    if gp then return end
-    pcall(function()
-        local k=i.KeyCode
-        if k==Enum.KeyCode.F1 then doRTX()
-        elseif k==Enum.KeyCode.F2 then doSmart()
-        elseif k==Enum.KeyCode.F3 then doAntiLag()
-        elseif k==Enum.KeyCode.F4 then closeBtn.MouseButton1Click:Fire()
-        elseif k==Enum.KeyCode.F5 then doReset()
-        elseif k==Enum.KeyCode.F6 then doFullbright()
-        elseif k==Enum.KeyCode.F7 then doGaming()
-        elseif k==Enum.KeyCode.F8 then
-            local tabs={"weather","performance","custom","misc"}
-            local idx=1
-            for i2,v in ipairs(tabs) do if v==curTab then idx=i2 end end
-            switchTab(tabs[(idx%#tabs)+1])
-        elseif k==Enum.KeyCode.F9 then doUltra()
-        elseif k==Enum.KeyCode.F10 then doExtreme() end
-    end)
-end)
 
--- Background optimizer
-task.spawn(function()
-    while task.wait(25) do
-        if fps<28 then
-            pcall(function()
-                for _,o in ipairs(Workspace:GetDescendants()) do
-                    if o:IsA("ParticleEmitter") and o.Rate>30 then o.Rate=12 end
-                end
-            end)
+local function doExtreme()
+    setStatus("🚀 Extreme FPS", T.red)
+    clearFX()
+    Lighting.Technology = Enum.Technology.Compatibility
+    Lighting.GlobalShadows = false
+    Lighting.ShadowSoftness = 0
+    Lighting.Brightness = 1.5
+    Lighting.Ambient = Color3.fromRGB(190,190,190)
+    Lighting.OutdoorAmbient = Color3.fromRGB(190,190,190)
+
+    for _, o in ipairs(Workspace:GetDescendants()) do
+        pcall(function()
+            if o:IsA("BasePart") then
+                cacheProps(o, {"Material", "CastShadow", "Reflectance"})
+                o.Material    = Enum.Material.SmoothPlastic
+                o.CastShadow  = false
+                o.Reflectance = 0
+            elseif o:IsA("MeshPart") then
+                cacheProps(o, {"RenderFidelity", "TextureID"})
+                o.RenderFidelity = Enum.RenderFidelity.Performance
+                o.TextureID      = ""
+            elseif o:IsA("ParticleEmitter") or o:IsA("Fire") or o:IsA("Smoke") or o:IsA("Beam") or o:IsA("Trail") then
+                cacheProps(o, {"Enabled"})
+                o.Enabled = false
+            elseif o:IsA("Decal") or o:IsA("Texture") then
+                cacheProps(o, {"Transparency"})
+                o.Transparency = 1
+            end
+        end)
+    end
+    pcall(function() SoundService.AmbientReverb = Enum.ReverbType.NoReverb end)
+end
+
+local function doAntiLag()
+    setStatus("🛡️ Anti-Lag Safe", T.green)
+    for _, o in ipairs(Workspace:GetDescendants()) do
+        pcall(function()
+            if o:IsA("ParticleEmitter") or o:IsA("Fire") or o:IsA("Smoke") or o:IsA("Beam") or o:IsA("Trail") then
+                cacheProps(o, {"Enabled"})
+                o.Enabled = false
+            elseif o:IsA("BasePart") then
+                cacheProps(o, {"CastShadow"})
+                o.CastShadow = false
+            elseif o:IsA("MeshPart") then
+                cacheProps(o, {"RenderFidelity"})
+                o.RenderFidelity = Enum.RenderFidelity.Performance
+            end
+        end)
+    end
+    Lighting.GlobalShadows  = false
+    Lighting.ShadowSoftness = 0
+    for _, e in ipairs(Lighting:GetChildren()) do
+        if e:IsA("DepthOfFieldEffect") or e:IsA("BlurEffect") then
+            e.Enabled = false
         end
     end
+end
+
+local function doResetAll()
+    clearFX()
+    restoreAllObjects()
+    autoSmart = false
+    Lighting.Brightness           = 1.5
+    Lighting.Ambient              = Color3.fromRGB(90, 90, 95)
+    Lighting.OutdoorAmbient       = Color3.fromRGB(120, 120, 130)
+    Lighting.Technology           = Enum.Technology.ShadowMap
+    Lighting.GlobalShadows        = true
+    Lighting.FogEnd               = 100000
+    Lighting.FogStart             = 0
+    Lighting.ExposureCompensation = 0
+    setStatus("🔄 Đã khôi phục gốc", T.green)
+end
+
+mkCardBtn("🧠", "Smart FPS",    "Tối ưu thông minh",     Color3.fromRGB(195, 145, 0),  pScroll, 1, function() doSmart() end)
+mkCardBtn("🚀", "Extreme FPS",  "Tối đa FPS máy yếu",    Color3.fromRGB(205, 55, 45),  pScroll, 2, doExtreme)
+mkCardBtn("🛡️", "Anti-Lag",     "Tắt hạt & bóng đổ",     Color3.fromRGB(0, 165, 85),   pScroll, 3, doAntiLag)
+mkCardBtn("🤖", "Auto Monitor", "Tự giảm lag khi tụt FPS",Color3.fromRGB(60, 115, 210), pScroll, 4, function()
+    autoSmart = not autoSmart
+    setStatus(autoSmart and "🤖 Auto-FPS: BẬT" or "🤖 Auto-FPS: TẮT", autoSmart and T.green or T.txt2)
+end)
+mkCardBtn("🎮", "Gaming Mode",  "Cân bằng đẹp & mượt",   Color3.fromRGB(145, 65, 195), pScroll, 5, function()
+    wBase(); setStatus("🎮 Gaming Mode", T.pink)
+    Lighting.Technology = Enum.Technology.ShadowMap; Lighting.ShadowSoftness = 0.05; Lighting.Brightness = 2.0
+    local c = Instance.new("ColorCorrectionEffect", Lighting); c.Contrast = 0.15; c.Saturation = 0.2
+end)
+mkCardBtn("🔄", "Khôi Phục Gốc","Hoàn tác mọi thay đổi", Color3.fromRGB(75, 85, 110),  pScroll, 6, doResetAll)
+
+-- ============================================================
+-- TAB 3: TINH CHỈNH LIVE SLIDERS
+-- ============================================================
+local cScroll = Instance.new("ScrollingFrame", content)
+cScroll.Size                 = UDim2.new(1, 0, 1, 0)
+cScroll.BackgroundTransparency = 1
+cScroll.BorderSizePixel      = 0
+cScroll.ScrollBarThickness   = 4
+cScroll.ScrollBarImageColor3  = T.green
+cScroll.AutomaticCanvasSize  = Enum.AutomaticSize.Y
+cScroll.CanvasSize           = UDim2.new(0, 0, 0, 0)
+cScroll.Visible              = false
+
+local cLayout = Instance.new("UIListLayout", cScroll)
+cLayout.Padding   = UDim.new(0, 6)
+cLayout.SortOrder = Enum.SortOrder.LayoutOrder
+
+local lv = {
+    clockTime = 14, fov = 70, brightness = 2, exposure = 0,
+    contrast = 0.15, saturation = 0.2, bloomI = 0.3, bloomT = 0.9,
+    srI = 0.1, blur = 0, shadow = 0.2, fogEnd = 100000,
+    tintR = 255, tintG = 255, tintB = 255,
+    ambR = 70, ambG = 75, ambB = 90,
+    outR = 130, outG = 140, outB = 160,
+}
+
+local function applyCustomLive()
+    pcall(function()
+        Lighting.ClockTime            = lv.clockTime
+        Lighting.Brightness           = lv.brightness
+        Lighting.ExposureCompensation = lv.exposure
+        Lighting.ShadowSoftness       = lv.shadow
+        Lighting.FogEnd               = lv.fogEnd
+        Lighting.Ambient              = Color3.fromRGB(lv.ambR, lv.ambG, lv.ambB)
+        Lighting.OutdoorAmbient       = Color3.fromRGB(lv.outR, lv.outG, lv.outB)
+        if Workspace.CurrentCamera then
+            Workspace.CurrentCamera.FieldOfView = lv.fov
+        end
+
+        local cc = Lighting:FindFirstChild("XnosCC") or Instance.new("ColorCorrectionEffect", Lighting)
+        cc.Name       = "XnosCC"
+        cc.Contrast   = lv.contrast
+        cc.Saturation = lv.saturation
+        cc.TintColor  = Color3.fromRGB(lv.tintR, lv.tintG, lv.tintB)
+
+        local bl = Lighting:FindFirstChild("XnosBloom") or Instance.new("BloomEffect", Lighting)
+        bl.Name      = "XnosBloom"
+        bl.Enabled   = lv.bloomI > 0
+        bl.Intensity = lv.bloomI
+        bl.Threshold = lv.bloomT
+
+        local sr = Lighting:FindFirstChild("XnosSunRays") or Instance.new("SunRaysEffect", Lighting)
+        sr.Name      = "XnosSunRays"
+        sr.Enabled   = lv.srI > 0
+        sr.Intensity = lv.srI
+
+        local dof = Lighting:FindFirstChild("XnosBlur") or Instance.new("BlurEffect", Lighting)
+        dof.Name    = "XnosBlur"
+        dof.Enabled = lv.blur > 0
+        dof.Size    = lv.blur
+    end)
+end
+
+local sliderSetters = {}
+local orderIdx = 0
+
+local function addLiveSlider(key, title, minV, maxV, defV, dec, color)
+    orderIdx += 1
+    local row = Instance.new("Frame", cScroll)
+    row.Size             = UDim2.new(1, -8, 0, 42)
+    row.BackgroundColor3 = T.bg1
+    row.BorderSizePixel  = 0
+    row.LayoutOrder      = orderIdx
+    corner(row, 9)
+
+    local lbl = Instance.new("TextLabel", row)
+    lbl.Size                   = UDim2.new(0.6, 0, 0, 18)
+    lbl.Position               = UDim2.new(0, 10, 0, 3)
+    lbl.BackgroundTransparency = 1
+    lbl.Text                   = title
+    lbl.TextColor3             = T.txt
+    lbl.TextSize               = 11
+    lbl.Font                   = Enum.Font.GothamBold
+    lbl.TextXAlignment         = Enum.TextXAlignment.Left
+
+    local valLbl = Instance.new("TextLabel", row)
+    valLbl.Size                   = UDim2.new(0.4, -10, 0, 18)
+    valLbl.Position               = UDim2.new(0.6, 0, 0, 3)
+    valLbl.BackgroundTransparency = 1
+    valLbl.Text                   = string.format("%." .. dec .. "f", defV)
+    valLbl.TextColor3             = color
+    valLbl.TextSize               = 11
+    valLbl.Font                   = Enum.Font.GothamBold
+    valLbl.TextXAlignment         = Enum.TextXAlignment.Right
+
+    local hit = Instance.new("TextButton", row)
+    hit.Size                   = UDim2.new(1, -20, 0, 18)
+    hit.Position               = UDim2.new(0, 10, 0, 21)
+    hit.BackgroundTransparency = 1
+    hit.Text                   = ""
+
+    local trackBg = Instance.new("Frame", hit)
+    trackBg.Size             = UDim2.new(1, 0, 0, 5)
+    trackBg.Position         = UDim2.new(0, 0, 0.5, -2)
+    trackBg.BackgroundColor3 = T.bg3
+    trackBg.BorderSizePixel  = 0
+    corner(trackBg, 3)
+
+    local rel0 = math.clamp((defV - minV) / (maxV - minV), 0, 1)
+    local fill = Instance.new("Frame", trackBg)
+    fill.Size             = UDim2.new(rel0, 0, 1, 0)
+    fill.BackgroundColor3 = color
+    fill.BorderSizePixel  = 0
+    corner(fill, 3)
+
+    local knob = Instance.new("Frame", trackBg)
+    knob.Size             = UDim2.new(0, 12, 0, 12)
+    knob.AnchorPoint      = Vector2.new(0.5, 0.5)
+    knob.Position         = UDim2.new(rel0, 0, 0.5, 0)
+    knob.BackgroundColor3 = T.white
+    corner(knob, 6)
+
+    local function setVal(v, triggerApply)
+        v = math.clamp(v, minV, maxV)
+        local mult = 10 ^ dec
+        v = math.floor(v * mult + 0.5) / mult
+        lv[key] = v
+        local r = (v - minV) / (maxV - minV)
+        fill.Size     = UDim2.new(r, 0, 1, 0)
+        knob.Position = UDim2.new(r, 0, 0.5, 0)
+        valLbl.Text   = string.format("%." .. dec .. "f", v)
+        if triggerApply then
+            applyCustomLive()
+            setStatus("🎛️ Live Custom", T.green)
+        end
+    end
+
+    sliderSetters[key] = setVal
+
+    local dragging = false
+    local function fromPos(x)
+        local r = math.clamp((x - trackBg.AbsolutePosition.X) / math.max(1, trackBg.AbsoluteSize.X), 0, 1)
+        setVal(minV + r * (maxV - minV), true)
+    end
+
+    hit.InputBegan:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            fromPos(i.Position.X)
+        end
+    end)
+    track(UserInputService.InputChanged:Connect(function(i)
+        if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+            fromPos(i.Position.X)
+        end
+    end))
+    track(UserInputService.InputEnded:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end))
+end
+
+addLiveSlider("clockTime",  "🕒 Giờ trong ngày (ClockTime)", 0, 24,  14,  1, T.gold)
+addLiveSlider("fov",        "🔭 Tầm nhìn Camera (FOV)",      40, 120, 70, 0, T.cyan)
+addLiveSlider("brightness", "☀️ Độ sáng (Brightness)",       0.1, 8,  2,   2, T.gold)
+addLiveSlider("exposure",   "📸 Phơi sáng (Exposure)",       -3, 3,   0,   2, T.blue)
+addLiveSlider("contrast",   "🌗 Độ tương phản (Contrast)",   -0.5, 2, 0.15,2, T.pink)
+addLiveSlider("saturation", "🎨 Độ bão hòa màu (Saturation)",-1, 2,   0.2, 2, T.pink)
+addLiveSlider("bloomI",     "✨ Độ tỏa sáng (Bloom)",        0, 5,    0.3, 2, T.cyan)
+addLiveSlider("srI",        "🌤️ Tia nắng (SunRays)",         0, 1,    0.1, 2, T.gold)
+addLiveSlider("blur",       "💧 Làm mờ hậu cảnh (Blur)",     0, 24,   0,   0, T.blue)
+addLiveSlider("shadow",     "🌑 Độ mềm bóng (Shadow)",       0, 1,    0.2, 2, T.txt2)
+addLiveSlider("fogEnd",     "🌫️ Tầm nhìn sương mù (FogEnd)", 100, 10000, 5000, 0, T.txt2)
+
+-- ============================================================
+-- TAB 4: PRESETS MẪU + LƯU SLOT CÁ NHÂN
+-- ============================================================
+local preScroll = mkGridScroll(T.gold)
+
+local presetDefs = {
+    {name = "🏙️ Cinematic",      ico = "🎬", col = Color3.fromRGB(55, 85, 130),  v = {clockTime=16.5,fov=65,brightness=1.8,exposure=0.05,contrast=0.45,saturation=0.25,bloomI=0.4,srI=0.12,blur=0,shadow=0.25,fogEnd=4000,tintR=220,tintG=230,tintB=255,ambR=45,ambG=50,ambB=65,outR=110,outG=130,outB=160}},
+    {name = "🔥 Cyberpunk",      ico = "🌆", col = Color3.fromRGB(185, 35, 135), v = {clockTime=22.0,fov=80,brightness=0.7,exposure=-0.05,contrast=0.6,saturation=1.1,bloomI=1.6,srI=0,blur=0,shadow=0.05,fogEnd=1200,tintR=255,tintG=90,tintB=210,ambR=20,ambG=12,ambB=45,outR=30,outG=18,outB=65}},
+    {name = "🌸 Sakura Dream",   ico = "🌸", col = Color3.fromRGB(205, 105, 145),v = {clockTime=15.5,fov=70,brightness=2.2,exposure=0.08,contrast=0.12,saturation=0.35,bloomI=0.65,srI=0.1,blur=0,shadow=0.15,fogEnd=3500,tintR=255,tintG=220,tintB=235,ambR=140,ambG=100,ambB=120,outR=200,outG=160,outB=180}},
+    {name = "🌿 Forest Nature",  ico = "🌿", col = Color3.fromRGB(45, 145, 85),  v = {clockTime=10.5,fov=72,brightness=2.2,exposure=0.05,contrast=0.2,saturation=0.45,bloomI=0.4,srI=0.15,blur=0,shadow=0.2,fogEnd=4500,tintR=230,tintG=255,tintB=220,ambR=70,ambG=90,ambB=60,outR=120,outG=150,outB=100}},
+    {name = "🌊 Deep Ocean",     ico = "🌊", col = Color3.fromRGB(35, 125, 175), v = {clockTime=13.0,fov=75,brightness=1.9,exposure=0.05,contrast=0.15,saturation=0.35,bloomI=0.35,srI=0.12,blur=0,shadow=0.18,fogEnd=3000,tintR=200,tintG=235,tintB=255,ambR=65,ambG=100,ambB=140,outR=110,outG=155,outB=200}},
+    {name = "🎬 Film Noir",      ico = "🕶️", col = Color3.fromRGB(55, 55, 65),   v = {clockTime=20.0,fov=60,brightness=1.2,exposure=-0.15,contrast=0.7,saturation=-0.85,bloomI=0.2,srI=0,blur=0,shadow=0.4,fogEnd=1500,tintR=220,tintG=215,tintB=205,ambR=30,ambG=28,ambB=25,outR=60,outG=58,outB=55}},
+}
+
+local function loadPresetTable(tbl, labelName)
+    clearFX()
+    Lighting.Technology    = Enum.Technology.Future
+    Lighting.GlobalShadows = true
+    for k, val in pairs(tbl) do
+        lv[k] = val
+        if sliderSetters[k] then
+            sliderSetters[k](val, false)
+        end
+    end
+    applyCustomLive()
+    setStatus("🎨 " .. labelName, T.gold)
+end
+
+for i, pre in ipairs(presetDefs) do
+    mkCardBtn(pre.ico, pre.name, "Áp dụng ngay", pre.col, preScroll, i, function()
+        loadPresetTable(pre.v, pre.name)
+    end)
+end
+
+-- 3 Slot lưu Preset cá nhân
+for slot = 1, 3 do
+    mkCardBtn("💾", "Lưu Slot " .. slot, "Lưu cấu hình hiện tại", Color3.fromRGB(40, 130, 90), preScroll, 10 + slot, function()
+        local copy = {}
+        for k, v in pairs(lv) do copy[k] = v end
+        customSlots[slot] = copy
+        setStatus("💾 Đã lưu Slot " .. slot, T.green)
+    end)
+
+    mkCardBtn("📂", "Mở Slot " .. slot, "Tải cấu hình đã lưu", Color3.fromRGB(55, 95, 165), preScroll, 13 + slot, function()
+        if customSlots[slot] then
+            loadPresetTable(customSlots[slot], "Slot " .. slot)
+        else
+            setStatus("⚠ Slot " .. slot .. " trống", T.red)
+        end
+    end)
+end
+
+-- ============================================================
+-- TAB SWITCHING
+-- ============================================================
+local function switchTab(tabId)
+    curTab = tabId
+    wScroll.Visible   = (tabId == "weather")
+    pScroll.Visible   = (tabId == "perf")
+    cScroll.Visible   = (tabId == "custom")
+    preScroll.Visible = (tabId == "presets")
+
+    for id, info in pairs(tabBtns) do
+        local active = (id == tabId)
+        info.btn.BackgroundColor3 = active and info.col or T.bg2
+        info.btn.TextColor3       = active and T.white or T.txt2
+    end
+end
+
+for id, info in pairs(tabBtns) do
+    info.btn.MouseButton1Click:Connect(function() switchTab(id) end)
+end
+switchTab("weather")
+
+-- ============================================================
+-- MINIMIZE & FLOATING PILL (Fix F4 Hotkey)
+-- ============================================================
+local floatBtn = Instance.new("TextButton", gui)
+floatBtn.Size             = UDim2.new(0, 128, 0, 38)
+floatBtn.Position         = UDim2.new(1, -142, 0, 14)
+floatBtn.BackgroundColor3 = T.pink
+floatBtn.Text             = "⚡ XNOS V7"
+floatBtn.TextColor3       = T.white
+floatBtn.TextSize         = 13
+floatBtn.Font             = Enum.Font.GothamBold
+floatBtn.Visible          = false
+floatBtn.BorderSizePixel  = 0
+corner(floatBtn, 19)
+stroke(floatBtn, T.white, 1.5, 0.35)
+
+local function toggleUI()
+    uiVisible = not uiVisible
+    main.Visible     = uiVisible
+    floatBtn.Visible = not uiVisible
+end
+
+minBtn.MouseButton1Click:Connect(toggleUI)
+floatBtn.MouseButton1Click:Connect(toggleUI)
+
+destroyBtn.MouseButton1Click:Connect(function()
+    for _, c in ipairs(connections) do
+        pcall(function() c:Disconnect() end)
+    end
+    gui:Destroy()
 end)
 
-Players.PlayerRemoving:Connect(function(p)
-    if p==player then pcall(function() gui:Destroy() end) end
-end)
+-- ============================================================
+-- LIVE TELEMETRY LOOP (FPS + PING + RAM)
+-- ============================================================
+local fc, lt = 0, tick()
+track(RunService.Heartbeat:Connect(function()
+    fc += 1
+    if fc >= 30 then
+        fps = math.floor(30 / math.max(0.001, tick() - lt))
+        lt  = tick()
+        fc  = 0
 
-print("⚡ XNOS GRAPHICS V7.0 LOADED")
-print("4 tabs: Thời tiết(18, có transition mượt) | Hiệu năng(6) | Tùy chỉnh + 12 preset | Khác: FOV/Time/Blur/Flash/Theme/Scale")
-print("F1=RTX F2=Smart F3=AntiLag F4=Toggle F5=Reset F6=Full F7=Gaming F8=Tab F9=Ultra F10=Extreme")
+        local pingMs = 0
+        pcall(function()
+            pingMs = math.floor(Stats.Network.ServerStatsItem["Data Ping"]:GetValue())
+        end)
+
+        local ramMb = 0
+        pcall(function()
+            ramMb = math.floor(Stats:GetTotalMemoryUsageMb())
+        end)
+
+        telemetryLbl.Text = string.format("📊 FPS: %d  |  📶 %dms  |  💾 %dMB", fps, pingMs, ramMb)
+        telemetryLbl.TextColor3 = (fps >= 50) and T.green or (fps >= 30) and T.gold or T.red
+
+        if autoSmart and fps < 28 then
+            doSmart(3)
+        end
+    end
+end))
+
+-- ============================================================
+-- KEYBOARD HOTKEYS
+-- ============================================================
+track(UserInputService.InputBegan:Connect(function(i, gp)
+    if gp or i.UserInputType ~= Enum.UserInputType.Keyboard then return end
+    local k = i.KeyCode
+    if k == Enum.KeyCode.F1 then doRTX()
+    elseif k == Enum.KeyCode.F2 then doSmart()
+    elseif k == Enum.KeyCode.F3 then doAntiLag()
+    elseif k == Enum.KeyCode.F4 then toggleUI()
+    elseif k == Enum.KeyCode.F5 then doResetAll()
+    elseif k == Enum.KeyCode.F6 then doFullbright()
+    elseif k == Enum.KeyCode.F8 then
+        local order = {"weather", "perf", "custom", "presets"}
+        for idx, name in ipairs(order) do
+            if name == curTab then
+                switchTab(order[(idx % #order) + 1])
+                break
+            end
+        end
+    end
+end))
