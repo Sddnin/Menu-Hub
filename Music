@@ -1,6 +1,6 @@
 -- ╔══════════════════════════════════════════════════════════════╗
--- ║           🎵 MILA MUSIC STUDIO v4.0 — PRO EDITION            ║
--- ║   Seekable Timeline • Equalizer • Speed/Pitch • Favorites    ║
+-- ║       🎵 MILA MUSIC STUDIO v4.0 — COMPACT PRO EDITION        ║
+-- ║   Compact 340x375 • Scale Toggle • Seek • Equalizer • Favs   ║
 -- ║   Place in StarterPlayerScripts (LocalScript)                ║
 -- ╚══════════════════════════════════════════════════════════════╝
 
@@ -17,7 +17,7 @@ if playerGui:FindFirstChild("MilaMusicStudio4") then
 end
 
 -- ============================================================
--- MUSIC LIBRARY (Đã lọc trùng lặp)
+-- MUSIC LIBRARY
 -- ============================================================
 local rawLibrary = {
     {name = "Raining 🌮", id = "142376088"},
@@ -172,31 +172,31 @@ local function track(c)
 end
 
 local T = {
-    bg0    = Color3.fromRGB(14, 16, 22),
-    bg1    = Color3.fromRGB(22, 25, 34),
-    bg2    = Color3.fromRGB(32, 36, 48),
-    bg3    = Color3.fromRGB(45, 52, 70),
-    acc    = Color3.fromRGB(45, 200, 110),
-    blue   = Color3.fromRGB(75, 155, 255),
-    pink   = Color3.fromRGB(245, 85, 145),
-    gold   = Color3.fromRGB(255, 195, 65),
-    red    = Color3.fromRGB(240, 75, 85),
-    txt    = Color3.fromRGB(242, 245, 252),
-    txt2   = Color3.fromRGB(160, 170, 190),
-    white  = Color3.new(1, 1, 1),
+    bg0   = Color3.fromRGB(14, 16, 22),
+    bg1   = Color3.fromRGB(22, 25, 34),
+    bg2   = Color3.fromRGB(32, 36, 48),
+    bg3   = Color3.fromRGB(45, 52, 70),
+    acc   = Color3.fromRGB(45, 200, 110),
+    blue  = Color3.fromRGB(75, 155, 255),
+    pink  = Color3.fromRGB(245, 85, 145),
+    red   = Color3.fromRGB(240, 75, 85),
+    txt   = Color3.fromRGB(242, 245, 252),
+    txt2  = Color3.fromRGB(160, 170, 190),
+    white = Color3.new(1, 1, 1),
 }
 
 local S = {
-    volume      = 50,      -- 0..100
+    volume      = 50,
     muted       = false,
     speed       = 1.0,
-    repeatMode  = "off",   -- "off" | "one" | "all"
+    repeatMode  = "off",
     shuffleMode = false,
     currentTab  = 1,
     isMinimized = false,
+    compactMode = false,
     playToken   = 0,
-    favorites   = {},      -- [id] = songData
-    history     = {},      -- array of songData
+    favorites   = {},
+    history     = {},
 }
 
 local currentSound   = nil
@@ -206,7 +206,7 @@ local shuffleQueue   = {}
 
 local function corner(p, r)
     local c = Instance.new("UICorner", p)
-    c.CornerRadius = UDim.new(0, r or 10)
+    c.CornerRadius = UDim.new(0, r or 8)
     return c
 end
 
@@ -224,164 +224,177 @@ local function formatTime(sec)
 end
 
 -- ============================================================
--- ROOT GUI & MAIN FRAME (440 x 510)
+-- ROOT GUI & COMPACT MAIN FRAME (340 x 375)
 -- ============================================================
 local screenGui = Instance.new("ScreenGui")
 screenGui.Name         = "MilaMusicStudio4"
 screenGui.ResetOnSpawn = false
 screenGui.Parent       = playerGui
 
-local MAIN_W, MAIN_H = 440, 510
+local MAIN_W, MAIN_H = 340, 375
 
 local mainFrame = Instance.new("Frame", screenGui)
 mainFrame.Size             = UDim2.new(0, MAIN_W, 0, MAIN_H)
 mainFrame.Position         = UDim2.new(0.5, -MAIN_W / 2, 0.5, -MAIN_H / 2)
 mainFrame.BackgroundColor3 = T.bg0
 mainFrame.BorderSizePixel  = 0
-corner(mainFrame, 16)
-stroke(mainFrame, T.acc, 1.5, 0.45)
+corner(mainFrame, 14)
+stroke(mainFrame, T.acc, 1.4, 0.45)
 
--- Header
+local uiScale = Instance.new("UIScale", mainFrame)
+uiScale.Scale = 1.0
+
+-- Header (38px)
 local headerFrame = Instance.new("Frame", mainFrame)
-headerFrame.Size             = UDim2.new(1, 0, 0, 48)
+headerFrame.Size             = UDim2.new(1, 0, 0, 38)
 headerFrame.BackgroundColor3 = T.bg1
 headerFrame.BorderSizePixel  = 0
-corner(headerFrame, 16)
+corner(headerFrame, 14)
 
 local titleLabel = Instance.new("TextLabel", headerFrame)
 titleLabel.Size                   = UDim2.new(1, -110, 1, 0)
-titleLabel.Position               = UDim2.new(0, 16, 0, 0)
+titleLabel.Position               = UDim2.new(0, 12, 0, 0)
 titleLabel.BackgroundTransparency = 1
-titleLabel.Text                   = "🎵  MILA MUSIC STUDIO v4.0"
+titleLabel.Text                   = "🎵 MILA MUSIC v4.0"
 titleLabel.TextColor3             = T.txt
-titleLabel.TextSize               = 15
+titleLabel.TextSize               = 13
 titleLabel.Font                   = Enum.Font.GothamBold
 titleLabel.TextXAlignment         = Enum.TextXAlignment.Left
 
+local scaleBtn = Instance.new("TextButton", headerFrame)
+scaleBtn.Size             = UDim2.new(0, 26, 0, 26)
+scaleBtn.Position         = UDim2.new(1, -92, 0.5, -13)
+scaleBtn.BackgroundColor3 = T.bg3
+scaleBtn.Text             = "🔎"
+scaleBtn.TextColor3       = T.white
+scaleBtn.TextSize         = 12
+scaleBtn.Font             = Enum.Font.GothamBold
+scaleBtn.BorderSizePixel  = 0
+corner(scaleBtn, 7)
+
 local minimizeBtn = Instance.new("TextButton", headerFrame)
-minimizeBtn.Size             = UDim2.new(0, 32, 0, 32)
-minimizeBtn.Position         = UDim2.new(1, -78, 0.5, -16)
+minimizeBtn.Size             = UDim2.new(0, 26, 0, 26)
+minimizeBtn.Position         = UDim2.new(1, -62, 0.5, -13)
 minimizeBtn.BackgroundColor3 = T.bg3
 minimizeBtn.Text             = "—"
 minimizeBtn.TextColor3       = T.white
-minimizeBtn.TextSize         = 15
+minimizeBtn.TextSize         = 13
 minimizeBtn.Font             = Enum.Font.GothamBold
 minimizeBtn.BorderSizePixel  = 0
-corner(minimizeBtn, 8)
+corner(minimizeBtn, 7)
 
 local closeBtn = Instance.new("TextButton", headerFrame)
-closeBtn.Size             = UDim2.new(0, 32, 0, 32)
-closeBtn.Position         = UDim2.new(1, -40, 0.5, -16)
+closeBtn.Size             = UDim2.new(0, 26, 0, 26)
+closeBtn.Position         = UDim2.new(1, -32, 0.5, -13)
 closeBtn.BackgroundColor3 = T.red
 closeBtn.Text             = "✕"
 closeBtn.TextColor3       = T.white
-closeBtn.TextSize         = 14
+closeBtn.TextSize         = 12
 closeBtn.Font             = Enum.Font.GothamBold
 closeBtn.BorderSizePixel  = 0
-corner(closeBtn, 8)
+corner(closeBtn, 7)
 
 -- ============================================================
--- NOW PLAYING CARD + SPINNING DISC + 16-BAR EQUALIZER
+-- COMPACT NOW PLAYING CARD (84px)
 -- ============================================================
 local nowCard = Instance.new("Frame", mainFrame)
-nowCard.Size             = UDim2.new(1, -20, 0, 114)
-nowCard.Position         = UDim2.new(0, 10, 0, 56)
+nowCard.Size             = UDim2.new(1, -16, 0, 84)
+nowCard.Position         = UDim2.new(0, 8, 0, 44)
 nowCard.BackgroundColor3 = T.bg1
 nowCard.BorderSizePixel  = 0
-corner(nowCard, 12)
-stroke(nowCard, T.bg3, 1, 0.3)
+corner(nowCard, 10)
+stroke(nowCard, T.bg3, 1, 0.35)
 
--- Spinning Vinyl Disc
+-- Spinning Disc (58x58)
 local diskFrame = Instance.new("Frame", nowCard)
-diskFrame.Size             = UDim2.new(0, 82, 0, 82)
-diskFrame.Position         = UDim2.new(0, 12, 0.5, -41)
+diskFrame.Size             = UDim2.new(0, 58, 0, 58)
+diskFrame.Position         = UDim2.new(0, 10, 0.5, -29)
 diskFrame.BackgroundColor3 = Color3.fromRGB(22, 24, 30)
 diskFrame.BorderSizePixel  = 0
 corner(diskFrame, 999)
-local diskRing = stroke(diskFrame, T.acc, 2.5, 0.1)
+local diskRing = stroke(diskFrame, T.acc, 2, 0.1)
 
 local diskInner = Instance.new("Frame", diskFrame)
-diskInner.Size             = UDim2.new(0, 44, 0, 44)
-diskInner.Position         = UDim2.new(0.5, -22, 0.5, -22)
+diskInner.Size             = UDim2.new(0, 30, 0, 30)
+diskInner.Position         = UDim2.new(0.5, -15, 0.5, -15)
 diskInner.BackgroundColor3 = T.bg2
 corner(diskInner, 999)
 
 local diskCenter = Instance.new("Frame", diskFrame)
-diskCenter.Size             = UDim2.new(0, 16, 0, 16)
-diskCenter.Position         = UDim2.new(0.5, -8, 0.5, -8)
+diskCenter.Size             = UDim2.new(0, 12, 0, 12)
+diskCenter.Position         = UDim2.new(0.5, -6, 0.5, -6)
 diskCenter.BackgroundColor3 = T.acc
 corner(diskCenter, 999)
 
--- Song Name + Copy ID + Favorite Button
+-- Song Name + Copy ID + Favorite
 local nowPlayingLabel = Instance.new("TextLabel", nowCard)
-nowPlayingLabel.Size                   = UDim2.new(1, -175, 0, 24)
-nowPlayingLabel.Position               = UDim2.new(0, 106, 0, 10)
+nowPlayingLabel.Size                   = UDim2.new(1, -138, 0, 20)
+nowPlayingLabel.Position               = UDim2.new(0, 76, 0, 6)
 nowPlayingLabel.BackgroundTransparency = 1
 nowPlayingLabel.Text                   = "Chưa phát bài hát nào"
 nowPlayingLabel.TextColor3             = T.acc
-nowPlayingLabel.TextSize               = 15
+nowPlayingLabel.TextSize               = 13
 nowPlayingLabel.Font                   = Enum.Font.GothamBold
 nowPlayingLabel.TextXAlignment         = Enum.TextXAlignment.Left
 nowPlayingLabel.TextTruncate           = Enum.TextTruncate.AtEnd
 
 local copyIdBtn = Instance.new("TextButton", nowCard)
-copyIdBtn.Size             = UDim2.new(0, 30, 0, 24)
-copyIdBtn.Position         = UDim2.new(1, -68, 0, 10)
+copyIdBtn.Size             = UDim2.new(0, 24, 0, 22)
+copyIdBtn.Position         = UDim2.new(1, -56, 0, 5)
 copyIdBtn.BackgroundColor3 = T.bg3
 copyIdBtn.Text             = "📋"
-copyIdBtn.TextSize         = 13
-copyIdBtn.Font             = Enum.Font.GothamBold
+copyIdBtn.TextSize         = 11
 copyIdBtn.BorderSizePixel  = 0
 corner(copyIdBtn, 6)
 
 local nowFavBtn = Instance.new("TextButton", nowCard)
-nowFavBtn.Size             = UDim2.new(0, 30, 0, 24)
-nowFavBtn.Position         = UDim2.new(1, -34, 0, 10)
+nowFavBtn.Size             = UDim2.new(0, 24, 0, 22)
+nowFavBtn.Position         = UDim2.new(1, -29, 0, 5)
 nowFavBtn.BackgroundColor3 = T.bg3
 nowFavBtn.Text             = "🤍"
-nowFavBtn.TextSize         = 13
-nowFavBtn.Font             = Enum.Font.GothamBold
+nowFavBtn.TextSize         = 11
 nowFavBtn.BorderSizePixel  = 0
 corner(nowFavBtn, 6)
 
+-- Status + Compact 10-Bar Equalizer
 local statusLabel = Instance.new("TextLabel", nowCard)
-statusLabel.Size                   = UDim2.new(1, -118, 0, 16)
-statusLabel.Position               = UDim2.new(0, 106, 0, 34)
+statusLabel.Size                   = UDim2.new(1, -172, 0, 15)
+statusLabel.Position               = UDim2.new(0, 76, 0, 28)
 statusLabel.BackgroundTransparency = 1
-statusLabel.Text                   = "ID: --  •  Sẵn sàng"
+statusLabel.Text                   = "ID: -- • Sẵn sàng"
 statusLabel.TextColor3             = T.txt2
-statusLabel.TextSize               = 11
+statusLabel.TextSize               = 10
 statusLabel.Font                   = Enum.Font.Gotham
 statusLabel.TextXAlignment         = Enum.TextXAlignment.Left
+statusLabel.TextTruncate           = Enum.TextTruncate.AtEnd
 
--- 16-Bar Live Equalizer
 local eqFrame = Instance.new("Frame", nowCard)
-eqFrame.Size                   = UDim2.new(1, -118, 0, 22)
-eqFrame.Position               = UDim2.new(0, 106, 0, 52)
+eqFrame.Size                   = UDim2.new(0, 88, 0, 15)
+eqFrame.Position               = UDim2.new(1, -94, 0, 28)
 eqFrame.BackgroundTransparency = 1
 
 local eqBars = {}
-for i = 1, 16 do
+for i = 1, 10 do
     local b = Instance.new("Frame", eqFrame)
-    b.Size             = UDim2.new(0, 12, 0, 4)
+    b.Size             = UDim2.new(0, 6, 0, 3)
     b.AnchorPoint      = Vector2.new(0, 1)
-    b.Position         = UDim2.new(0, (i - 1) * 18, 1, 0)
+    b.Position         = UDim2.new(0, (i - 1) * 9, 1, 0)
     b.BackgroundColor3 = T.acc
     b.BorderSizePixel  = 0
-    corner(b, 3)
+    corner(b, 2)
     table.insert(eqBars, b)
 end
 
--- Interactive Seekable Progress Bar
+-- Interactive Seek Bar
 local progressHit = Instance.new("TextButton", nowCard)
-progressHit.Size                   = UDim2.new(1, -118, 0, 16)
-progressHit.Position               = UDim2.new(0, 106, 0, 76)
+progressHit.Size                   = UDim2.new(1, -84, 0, 14)
+progressHit.Position               = UDim2.new(0, 76, 0, 48)
 progressHit.BackgroundTransparency = 1
 progressHit.Text                   = ""
 
 local progressBarBg = Instance.new("Frame", progressHit)
-progressBarBg.Size             = UDim2.new(1, 0, 0, 6)
-progressBarBg.Position         = UDim2.new(0, 0, 0.5, -3)
+progressBarBg.Size             = UDim2.new(1, 0, 0, 5)
+progressBarBg.Position         = UDim2.new(0, 0, 0.5, -2)
 progressBarBg.BackgroundColor3 = T.bg3
 progressBarBg.BorderSizePixel  = 0
 corner(progressBarBg, 3)
@@ -393,52 +406,52 @@ progressBarFill.BorderSizePixel  = 0
 corner(progressBarFill, 3)
 
 local currentTimeLabel = Instance.new("TextLabel", nowCard)
-currentTimeLabel.Size                   = UDim2.new(0, 50, 0, 14)
-currentTimeLabel.Position               = UDim2.new(0, 106, 0, 93)
+currentTimeLabel.Size                   = UDim2.new(0, 44, 0, 13)
+currentTimeLabel.Position               = UDim2.new(0, 76, 0, 64)
 currentTimeLabel.BackgroundTransparency = 1
 currentTimeLabel.Text                   = "0:00"
 currentTimeLabel.TextColor3             = T.txt2
-currentTimeLabel.TextSize               = 10
+currentTimeLabel.TextSize               = 9
 currentTimeLabel.Font                   = Enum.Font.GothamBold
 currentTimeLabel.TextXAlignment         = Enum.TextXAlignment.Left
 
 local totalTimeLabel = Instance.new("TextLabel", nowCard)
-totalTimeLabel.Size                   = UDim2.new(0, 50, 0, 14)
-totalTimeLabel.Position               = UDim2.new(1, -62, 0, 93)
+totalTimeLabel.Size                   = UDim2.new(0, 44, 0, 13)
+totalTimeLabel.Position               = UDim2.new(1, -52, 0, 64)
 totalTimeLabel.BackgroundTransparency = 1
 totalTimeLabel.Text                   = "0:00"
 totalTimeLabel.TextColor3             = T.txt2
-totalTimeLabel.TextSize               = 10
+totalTimeLabel.TextSize               = 9
 totalTimeLabel.Font                   = Enum.Font.GothamBold
 totalTimeLabel.TextXAlignment         = Enum.TextXAlignment.Right
 
 -- ============================================================
--- VOLUME SLIDER ROW (Single clean implementation)
+-- COMPACT VOLUME SLIDER ROW (28px)
 -- ============================================================
 local volumeRow = Instance.new("Frame", mainFrame)
-volumeRow.Size             = UDim2.new(1, -20, 0, 36)
-volumeRow.Position         = UDim2.new(0, 10, 0, 176)
+volumeRow.Size             = UDim2.new(1, -16, 0, 28)
+volumeRow.Position         = UDim2.new(0, 8, 0, 134)
 volumeRow.BackgroundColor3 = T.bg1
 volumeRow.BorderSizePixel  = 0
-corner(volumeRow, 10)
+corner(volumeRow, 8)
 
 local muteBtn = Instance.new("TextButton", volumeRow)
-muteBtn.Size                   = UDim2.new(0, 34, 1, 0)
+muteBtn.Size                   = UDim2.new(0, 28, 1, 0)
 muteBtn.Position               = UDim2.new(0, 4, 0, 0)
 muteBtn.BackgroundTransparency = 1
 muteBtn.Text                   = "🔊"
-muteBtn.TextSize               = 16
+muteBtn.TextSize               = 14
 muteBtn.Font                   = Enum.Font.GothamBold
 
 local volHit = Instance.new("TextButton", volumeRow)
-volHit.Size                   = UDim2.new(1, -96, 0, 22)
-volHit.Position               = UDim2.new(0, 42, 0.5, -11)
+volHit.Size                   = UDim2.new(1, -82, 0, 18)
+volHit.Position               = UDim2.new(0, 36, 0.5, -9)
 volHit.BackgroundTransparency = 1
 volHit.Text                   = ""
 
 local volBarBg = Instance.new("Frame", volHit)
-volBarBg.Size             = UDim2.new(1, 0, 0, 6)
-volBarBg.Position         = UDim2.new(0, 0, 0.5, -3)
+volBarBg.Size             = UDim2.new(1, 0, 0, 5)
+volBarBg.Position         = UDim2.new(0, 0, 0.5, -2)
 volBarBg.BackgroundColor3 = T.bg3
 volBarBg.BorderSizePixel  = 0
 corner(volBarBg, 3)
@@ -450,111 +463,111 @@ volBarFill.BorderSizePixel  = 0
 corner(volBarFill, 3)
 
 local volNumLabel = Instance.new("TextLabel", volumeRow)
-volNumLabel.Size                   = UDim2.new(0, 46, 1, 0)
-volNumLabel.Position               = UDim2.new(1, -50, 0, 0)
+volNumLabel.Size                   = UDim2.new(0, 40, 1, 0)
+volNumLabel.Position               = UDim2.new(1, -42, 0, 0)
 volNumLabel.BackgroundTransparency = 1
 volNumLabel.Text                   = S.volume .. "%"
 volNumLabel.TextColor3             = T.txt
-volNumLabel.TextSize               = 12
+volNumLabel.TextSize               = 11
 volNumLabel.Font                   = Enum.Font.GothamBold
 
 -- ============================================================
--- 4 NAVIGATION TABS
+-- COMPACT 4 TABS (28px)
 -- ============================================================
 local tabFrame = Instance.new("Frame", mainFrame)
-tabFrame.Size             = UDim2.new(1, -20, 0, 34)
-tabFrame.Position         = UDim2.new(0, 10, 0, 218)
+tabFrame.Size             = UDim2.new(1, -16, 0, 28)
+tabFrame.Position         = UDim2.new(0, 8, 0, 168)
 tabFrame.BackgroundColor3 = T.bg1
 tabFrame.BorderSizePixel  = 0
-corner(tabFrame, 10)
+corner(tabFrame, 8)
 
 local tabButtons = {}
 local tabNames = {"🎛️ Điều Khiển", "📚 Thư Viện", "❤️ Yêu Thích", "🕒 Lịch Sử"}
 
 for i, name in ipairs(tabNames) do
     local tb = Instance.new("TextButton", tabFrame)
-    tb.Size             = UDim2.new(0.25, -4, 1, -6)
-    tb.Position         = UDim2.new((i - 1) * 0.25, 2, 0, 3)
+    tb.Size             = UDim2.new(0.25, -4, 1, -4)
+    tb.Position         = UDim2.new((i - 1) * 0.25, 2, 0, 2)
     tb.BackgroundColor3 = (i == 1) and T.acc or T.bg2
     tb.Text             = name
     tb.TextColor3       = (i == 1) and T.white or T.txt2
-    tb.TextSize         = 11
+    tb.TextSize         = 10
     tb.Font             = Enum.Font.GothamBold
     tb.BorderSizePixel  = 0
-    corner(tb, 7)
+    corner(tb, 6)
     tabButtons[i] = tb
 end
 
--- Content Container
+-- Content Container (128px)
 local contentFrame = Instance.new("Frame", mainFrame)
-contentFrame.Size                   = UDim2.new(1, -20, 0, 184)
-contentFrame.Position               = UDim2.new(0, 10, 0, 258)
+contentFrame.Size                   = UDim2.new(1, -16, 0, 128)
+contentFrame.Position               = UDim2.new(0, 8, 0, 202)
 contentFrame.BackgroundTransparency = 1
 
 -- ============================================================
--- TAB 1: ĐIỀU KHIỂN & NHẬP ID + TỐC ĐỘ/PITCH
+-- TAB 1: ĐIỀU KHIỂN & NHẬP ID + TỐC ĐỘ
 -- ============================================================
 local manualTab = Instance.new("Frame", contentFrame)
 manualTab.Size                   = UDim2.new(1, 0, 1, 0)
 manualTab.BackgroundTransparency = 1
 
 local idBoxWrap = Instance.new("Frame", manualTab)
-idBoxWrap.Size             = UDim2.new(1, 0, 0, 42)
+idBoxWrap.Size             = UDim2.new(1, 0, 0, 34)
 idBoxWrap.BackgroundColor3 = T.bg1
-corner(idBoxWrap, 10)
-stroke(idBoxWrap, T.bg3, 1, 0.3)
+corner(idBoxWrap, 8)
+stroke(idBoxWrap, T.bg3, 1, 0.35)
 
 local idInput = Instance.new("TextBox", idBoxWrap)
-idInput.Size                   = UDim2.new(1, -92, 1, 0)
-idInput.Position               = UDim2.new(0, 12, 0, 0)
+idInput.Size                   = UDim2.new(1, -76, 1, 0)
+idInput.Position               = UDim2.new(0, 10, 0, 0)
 idInput.BackgroundTransparency = 1
-idInput.PlaceholderText        = "Nhập ID nhạc Roblox (VD: 142376088)..."
+idInput.PlaceholderText        = "Nhập ID nhạc Roblox..."
 idInput.PlaceholderColor3      = T.txt2
 idInput.Text                   = ""
 idInput.TextColor3             = T.white
-idInput.TextSize               = 13
+idInput.TextSize               = 12
 idInput.Font                   = Enum.Font.Gotham
 idInput.TextXAlignment         = Enum.TextXAlignment.Left
 
 local playIdBtn = Instance.new("TextButton", idBoxWrap)
-playIdBtn.Size             = UDim2.new(0, 74, 0, 30)
-playIdBtn.Position         = UDim2.new(1, -80, 0.5, -15)
+playIdBtn.Size             = UDim2.new(0, 62, 0, 24)
+playIdBtn.Position         = UDim2.new(1, -67, 0.5, -12)
 playIdBtn.BackgroundColor3 = T.acc
 playIdBtn.Text             = "▶ PHÁT"
 playIdBtn.TextColor3       = T.white
-playIdBtn.TextSize         = 12
+playIdBtn.TextSize         = 11
 playIdBtn.Font             = Enum.Font.GothamBold
 playIdBtn.BorderSizePixel  = 0
-corner(playIdBtn, 7)
+corner(playIdBtn, 6)
 
--- Playback Speed / Pitch Row
+-- Speed Row (30px)
 local speedRow = Instance.new("Frame", manualTab)
-speedRow.Size             = UDim2.new(1, 0, 0, 36)
-speedRow.Position         = UDim2.new(0, 0, 0, 48)
+speedRow.Size             = UDim2.new(1, 0, 0, 30)
+speedRow.Position         = UDim2.new(0, 0, 0, 40)
 speedRow.BackgroundColor3 = T.bg1
-corner(speedRow, 10)
+corner(speedRow, 8)
 
 local speedLbl = Instance.new("TextLabel", speedRow)
-speedLbl.Size                   = UDim2.new(0, 88, 1, 0)
-speedLbl.Position               = UDim2.new(0, 10, 0, 0)
+speedLbl.Size                   = UDim2.new(0, 64, 1, 0)
+speedLbl.Position               = UDim2.new(0, 8, 0, 0)
 speedLbl.BackgroundTransparency = 1
 speedLbl.Text                   = "⚡ Tốc độ:"
 speedLbl.TextColor3             = T.txt2
-speedLbl.TextSize               = 12
+speedLbl.TextSize               = 10
 speedLbl.Font                   = Enum.Font.GothamBold
 speedLbl.TextXAlignment         = Enum.TextXAlignment.Left
 
 local speeds = {
-    {val = 0.8,  label = "0.8x Slow"},
-    {val = 1.0,  label = "1.0x Chuẩn"},
-    {val = 1.2,  label = "1.2x Sped"},
-    {val = 1.4,  label = "1.4x Night"},
+    {val = 0.8, label = "0.8x"},
+    {val = 1.0, label = "1.0x"},
+    {val = 1.2, label = "1.2x"},
+    {val = 1.4, label = "1.4x"},
 }
 local speedBtns = {}
 for idx, sp in ipairs(speeds) do
     local sb = Instance.new("TextButton", speedRow)
-    sb.Size             = UDim2.new(0, 76, 0, 26)
-    sb.Position         = UDim2.new(0, 96 + (idx - 1) * 80, 0.5, -13)
+    sb.Size             = UDim2.new(0, 58, 0, 22)
+    sb.Position         = UDim2.new(0, 74 + (idx - 1) * 61, 0.5, -11)
     sb.BackgroundColor3 = (sp.val == 1.0) and T.blue or T.bg2
     sb.Text             = sp.label
     sb.TextColor3       = T.white
@@ -575,51 +588,51 @@ for idx, sp in ipairs(speeds) do
     end)
 end
 
--- Transport Controls (Prev • Play/Pause • Next • Shuffle • Repeat)
+-- Transport Controls (54px)
 local ctrlRow = Instance.new("Frame", manualTab)
-ctrlRow.Size                   = UDim2.new(1, 0, 0, 88)
-ctrlRow.Position               = UDim2.new(0, 0, 0, 90)
+ctrlRow.Size                   = UDim2.new(1, 0, 0, 54)
+ctrlRow.Position               = UDim2.new(0, 0, 0, 74)
 ctrlRow.BackgroundTransparency = 1
 
 local function mkCtrlBtn(txt, xScale, wScale, bgCol)
     local b = Instance.new("TextButton", ctrlRow)
-    b.Size             = UDim2.new(wScale, -4, 0, 40)
-    b.Position         = UDim2.new(xScale, 2, 0, 0)
+    b.Size             = UDim2.new(wScale, -3, 0, 25)
+    b.Position         = UDim2.new(xScale, 1, 0, 0)
     b.BackgroundColor3 = bgCol or T.bg2
     b.Text             = txt
     b.TextColor3       = T.white
-    b.TextSize         = 12
+    b.TextSize         = 11
     b.Font             = Enum.Font.GothamBold
     b.BorderSizePixel  = 0
-    corner(b, 9)
+    corner(b, 7)
     return b
 end
 
-local prevBtn          = mkCtrlBtn("⏮ Trước",      0.00, 0.33, T.bg2)
-local playPauseMainBtn = mkCtrlBtn("⏸ Tạm Dừng",   0.33, 0.34, T.blue)
-local nextBtn          = mkCtrlBtn("⏭ Kế Tiếp",    0.67, 0.33, T.bg2)
+local prevBtn          = mkCtrlBtn("⏮ Trước",    0.00, 0.33, T.bg2)
+local playPauseMainBtn = mkCtrlBtn("⏸ Tạm Dừng", 0.33, 0.34, T.blue)
+local nextBtn          = mkCtrlBtn("⏭ Kế Tiếp",  0.67, 0.33, T.bg2)
 
 local shuffleBtn = Instance.new("TextButton", ctrlRow)
-shuffleBtn.Size             = UDim2.new(0.5, -3, 0, 40)
-shuffleBtn.Position         = UDim2.new(0, 0, 0, 46)
+shuffleBtn.Size             = UDim2.new(0.5, -2, 0, 25)
+shuffleBtn.Position         = UDim2.new(0, 0, 0, 29)
 shuffleBtn.BackgroundColor3 = T.bg2
-shuffleBtn.Text             = "🔀 Trộn Bài: TẮT"
+shuffleBtn.Text             = "🔀 Trộn: TẮT"
 shuffleBtn.TextColor3       = T.txt2
-shuffleBtn.TextSize         = 12
+shuffleBtn.TextSize         = 11
 shuffleBtn.Font             = Enum.Font.GothamBold
 shuffleBtn.BorderSizePixel  = 0
-corner(shuffleBtn, 9)
+corner(shuffleBtn, 7)
 
 local repeatBtn = Instance.new("TextButton", ctrlRow)
-repeatBtn.Size             = UDim2.new(0.5, -3, 0, 40)
-repeatBtn.Position         = UDim2.new(0.5, 3, 0, 46)
+repeatBtn.Size             = UDim2.new(0.5, -2, 0, 25)
+repeatBtn.Position         = UDim2.new(0.5, 2, 0, 29)
 repeatBtn.BackgroundColor3 = T.bg2
-repeatBtn.Text             = "🔁 Lặp Lại: TẮT"
+repeatBtn.Text             = "🔁 Lặp: TẮT"
 repeatBtn.TextColor3       = T.txt2
-repeatBtn.TextSize         = 12
+repeatBtn.TextSize         = 11
 repeatBtn.Font             = Enum.Font.GothamBold
 repeatBtn.BorderSizePixel  = 0
-corner(repeatBtn, 9)
+corner(repeatBtn, 7)
 
 -- ============================================================
 -- TAB 2: THƯ VIỆN
@@ -630,30 +643,30 @@ libraryTab.BackgroundTransparency = 1
 libraryTab.Visible                = false
 
 local searchBox = Instance.new("TextBox", libraryTab)
-searchBox.Size              = UDim2.new(1, 0, 0, 34)
+searchBox.Size              = UDim2.new(1, 0, 0, 28)
 searchBox.BackgroundColor3  = T.bg1
-searchBox.PlaceholderText   = "🔍 Tìm tên bài hát hoặc ID (" .. #rawLibrary .. " bài)..."
+searchBox.PlaceholderText   = "🔍 Tìm bài hát hoặc ID (" .. #rawLibrary .. " bài)..."
 searchBox.PlaceholderColor3 = T.txt2
 searchBox.Text              = ""
 searchBox.TextColor3        = T.white
-searchBox.TextSize          = 12
+searchBox.TextSize          = 11
 searchBox.Font              = Enum.Font.Gotham
 searchBox.BorderSizePixel   = 0
-corner(searchBox, 9)
+corner(searchBox, 7)
 
 local libraryScroll = Instance.new("ScrollingFrame", libraryTab)
-libraryScroll.Size                 = UDim2.new(1, 0, 1, -40)
-libraryScroll.Position             = UDim2.new(0, 0, 0, 40)
+libraryScroll.Size                 = UDim2.new(1, 0, 1, -32)
+libraryScroll.Position             = UDim2.new(0, 0, 0, 32)
 libraryScroll.BackgroundColor3     = T.bg1
 libraryScroll.BorderSizePixel      = 0
-libraryScroll.ScrollBarThickness   = 5
+libraryScroll.ScrollBarThickness   = 4
 libraryScroll.ScrollBarImageColor3  = T.acc
 libraryScroll.AutomaticCanvasSize  = Enum.AutomaticSize.Y
 libraryScroll.CanvasSize           = UDim2.new(0, 0, 0, 0)
-corner(libraryScroll, 10)
+corner(libraryScroll, 8)
 
 local libLayout = Instance.new("UIListLayout", libraryScroll)
-libLayout.Padding   = UDim.new(0, 4)
+libLayout.Padding   = UDim.new(0, 3)
 libLayout.SortOrder = Enum.SortOrder.LayoutOrder
 
 -- ============================================================
@@ -664,15 +677,15 @@ local function createListTab()
     scroll.Size                 = UDim2.new(1, 0, 1, 0)
     scroll.BackgroundColor3     = T.bg1
     scroll.BorderSizePixel      = 0
-    scroll.ScrollBarThickness   = 5
+    scroll.ScrollBarThickness   = 4
     scroll.ScrollBarImageColor3  = T.pink
     scroll.AutomaticCanvasSize  = Enum.AutomaticSize.Y
     scroll.CanvasSize           = UDim2.new(0, 0, 0, 0)
     scroll.Visible              = false
-    corner(scroll, 10)
+    corner(scroll, 8)
 
     local lay = Instance.new("UIListLayout", scroll)
-    lay.Padding   = UDim.new(0, 4)
+    lay.Padding   = UDim.new(0, 3)
     lay.SortOrder = Enum.SortOrder.LayoutOrder
     return scroll
 end
@@ -681,70 +694,70 @@ local favScroll  = createListTab()
 local histScroll = createListTab()
 
 -- ============================================================
--- BOTTOM GLOBAL PLAY / STOP BAR
+-- BOTTOM PLAY / STOP BAR (34px)
 -- ============================================================
 local bottomFrame = Instance.new("Frame", mainFrame)
-bottomFrame.Size                   = UDim2.new(1, -20, 0, 48)
-bottomFrame.Position               = UDim2.new(0, 10, 1, -58)
+bottomFrame.Size                   = UDim2.new(1, -16, 0, 34)
+bottomFrame.Position               = UDim2.new(0, 8, 1, -40)
 bottomFrame.BackgroundTransparency = 1
 
 local bigPlayBtn = Instance.new("TextButton", bottomFrame)
-bigPlayBtn.Size             = UDim2.new(0.5, -4, 1, 0)
+bigPlayBtn.Size             = UDim2.new(0.5, -3, 1, 0)
 bigPlayBtn.BackgroundColor3 = T.acc
-bigPlayBtn.Text             = "▶  PHÁT NHẠC"
+bigPlayBtn.Text             = "▶ PHÁT NHẠC"
 bigPlayBtn.TextColor3       = T.white
-bigPlayBtn.TextSize         = 14
+bigPlayBtn.TextSize         = 12
 bigPlayBtn.Font             = Enum.Font.GothamBold
 bigPlayBtn.BorderSizePixel  = 0
-corner(bigPlayBtn, 10)
+corner(bigPlayBtn, 8)
 
 local bigStopBtn = Instance.new("TextButton", bottomFrame)
-bigStopBtn.Size             = UDim2.new(0.5, -4, 1, 0)
-bigStopBtn.Position         = UDim2.new(0.5, 4, 0, 0)
+bigStopBtn.Size             = UDim2.new(0.5, -3, 1, 0)
+bigStopBtn.Position         = UDim2.new(0.5, 3, 0, 0)
 bigStopBtn.BackgroundColor3 = T.red
-bigStopBtn.Text             = "■  DỪNG HẲN"
+bigStopBtn.Text             = "■ DỪNG HẲN"
 bigStopBtn.TextColor3       = T.white
-bigStopBtn.TextSize         = 14
+bigStopBtn.TextSize         = 12
 bigStopBtn.Font             = Enum.Font.GothamBold
 bigStopBtn.BorderSizePixel  = 0
-corner(bigStopBtn, 10)
+corner(bigStopBtn, 8)
 
 -- ============================================================
--- FLOATING MINI-PLAYER
+-- COMPACT MINI-PLAYER (260 x 58)
 -- ============================================================
 local miniFrame = Instance.new("Frame", screenGui)
-miniFrame.Size             = UDim2.new(0, 320, 0, 74)
-miniFrame.Position         = UDim2.new(0.5, -160, 0, 14)
+miniFrame.Size             = UDim2.new(0, 260, 0, 58)
+miniFrame.Position         = UDim2.new(0.5, -130, 0, 12)
 miniFrame.BackgroundColor3 = T.bg1
 miniFrame.BorderSizePixel  = 0
 miniFrame.Visible          = false
-corner(miniFrame, 16)
-stroke(miniFrame, T.acc, 1.5, 0.3)
+corner(miniFrame, 12)
+stroke(miniFrame, T.acc, 1.3, 0.3)
 
 local miniTitle = Instance.new("TextLabel", miniFrame)
-miniTitle.Size                   = UDim2.new(1, -135, 0, 22)
-miniTitle.Position               = UDim2.new(0, 14, 0, 8)
+miniTitle.Size                   = UDim2.new(1, -118, 0, 18)
+miniTitle.Position               = UDim2.new(0, 10, 0, 6)
 miniTitle.BackgroundTransparency = 1
 miniTitle.Text                   = "🎧 Chưa có nhạc"
 miniTitle.TextColor3             = T.white
-miniTitle.TextSize               = 13
+miniTitle.TextSize               = 12
 miniTitle.Font                   = Enum.Font.GothamBold
 miniTitle.TextXAlignment         = Enum.TextXAlignment.Left
 miniTitle.TextTruncate           = Enum.TextTruncate.AtEnd
 
 local miniTime = Instance.new("TextLabel", miniFrame)
-miniTime.Size                   = UDim2.new(1, -135, 0, 16)
-miniTime.Position               = UDim2.new(0, 14, 0, 30)
+miniTime.Size                   = UDim2.new(1, -118, 0, 14)
+miniTime.Position               = UDim2.new(0, 10, 0, 24)
 miniTime.BackgroundTransparency = 1
 miniTime.Text                   = "0:00 / 0:00"
 miniTime.TextColor3             = T.txt2
-miniTime.TextSize               = 11
+miniTime.TextSize               = 10
 miniTime.Font                   = Enum.Font.Gotham
 miniTime.TextXAlignment         = Enum.TextXAlignment.Left
 
 local miniProgBg = Instance.new("Frame", miniFrame)
-miniProgBg.Size             = UDim2.new(1, -28, 0, 4)
-miniProgBg.Position         = UDim2.new(0, 14, 1, -12)
+miniProgBg.Size             = UDim2.new(1, -20, 0, 3)
+miniProgBg.Position         = UDim2.new(0, 10, 1, -9)
 miniProgBg.BackgroundColor3 = T.bg3
 corner(miniProgBg, 2)
 
@@ -755,22 +768,22 @@ corner(miniProgFill, 2)
 
 local function mkMiniBtn(txt, xOff, col)
     local b = Instance.new("TextButton", miniFrame)
-    b.Size             = UDim2.new(0, 28, 0, 28)
-    b.Position         = UDim2.new(1, xOff, 0, 14)
+    b.Size             = UDim2.new(0, 24, 0, 24)
+    b.Position         = UDim2.new(1, xOff, 0, 10)
     b.BackgroundColor3 = col or T.bg2
     b.Text             = txt
     b.TextColor3       = T.white
-    b.TextSize         = 12
+    b.TextSize         = 11
     b.Font             = Enum.Font.GothamBold
     b.BorderSizePixel  = 0
-    corner(b, 8)
+    corner(b, 6)
     return b
 end
 
-local miniPrevBtn      = mkMiniBtn("⏮", -126, T.bg2)
-local miniPlayPauseBtn = mkMiniBtn("⏸", -94,  T.acc)
-local miniNextBtn      = mkMiniBtn("⏭", -62,  T.bg2)
-local restoreBtn       = mkMiniBtn("⬆", -30,  T.blue)
+local miniPrevBtn      = mkMiniBtn("⏮", -108, T.bg2)
+local miniPlayPauseBtn = mkMiniBtn("⏸", -81,  T.acc)
+local miniNextBtn      = mkMiniBtn("⏭", -54,  T.bg2)
+local restoreBtn       = mkMiniBtn("⬆", -27,  T.blue)
 
 -- ============================================================
 -- NOTIFICATION TOAST
@@ -778,81 +791,77 @@ local restoreBtn       = mkMiniBtn("⬆", -30,  T.blue)
 local function showNotif(text, color)
     task.spawn(function()
         local notif = Instance.new("Frame", screenGui)
-        notif.Size             = UDim2.new(0, 270, 0, 40)
-        notif.Position         = UDim2.new(1, 10, 1, -60)
+        notif.Size             = UDim2.new(0, 230, 0, 34)
+        notif.Position         = UDim2.new(1, 10, 1, -48)
         notif.BackgroundColor3 = color or T.acc
         notif.BorderSizePixel  = 0
-        corner(notif, 10)
+        corner(notif, 8)
 
         local lbl = Instance.new("TextLabel", notif)
-        lbl.Size                   = UDim2.new(1, -20, 1, 0)
-        lbl.Position               = UDim2.new(0, 10, 0, 0)
+        lbl.Size                   = UDim2.new(1, -16, 1, 0)
+        lbl.Position               = UDim2.new(0, 8, 0, 0)
         lbl.BackgroundTransparency = 1
         lbl.Text                   = text
         lbl.TextColor3             = T.white
-        lbl.TextSize               = 12
+        lbl.TextSize               = 11
         lbl.Font                   = Enum.Font.GothamBold
         lbl.TextXAlignment         = Enum.TextXAlignment.Left
         lbl.TextTruncate           = Enum.TextTruncate.AtEnd
 
-        TweenService:Create(notif, TweenInfo.new(0.3), {Position = UDim2.new(1, -284, 1, -60)}):Play()
-        task.wait(2.4)
-        local out = TweenService:Create(notif, TweenInfo.new(0.3), {Position = UDim2.new(1, 10, 1, -60)})
+        TweenService:Create(notif, TweenInfo.new(0.25), {Position = UDim2.new(1, -240, 1, -48)}):Play()
+        task.wait(2.2)
+        local out = TweenService:Create(notif, TweenInfo.new(0.25), {Position = UDim2.new(1, 10, 1, -48)})
         out:Play()
         out.Completed:Connect(function() notif:Destroy() end)
     end)
 end
 
 -- ============================================================
--- AUDIO ENGINE & LIST BUILDERS
+-- AUDIO ENGINE & COMPACT LIST ROWS
 -- ============================================================
 local playMusic, renderFavorites, renderHistory
 
 local function updateFavButtonVisual()
-    if currentPlaying and S.favorites[currentPlaying.id] then
-        nowFavBtn.Text = "❤️"
-    else
-        nowFavBtn.Text = "🤍"
-    end
+    nowFavBtn.Text = (currentPlaying and S.favorites[currentPlaying.id]) and "❤️" or "🤍"
 end
 
 local function createSongRow(song, parent, index)
     local row = Instance.new("Frame", parent)
-    row.Size             = UDim2.new(1, -8, 0, 44)
+    row.Size             = UDim2.new(1, -6, 0, 36)
     row.BackgroundColor3 = T.bg2
     row.BorderSizePixel  = 0
     row.LayoutOrder      = index
-    corner(row, 8)
+    corner(row, 6)
 
     local nm = Instance.new("TextLabel", row)
-    nm.Size                   = UDim2.new(1, -94, 0, 20)
-    nm.Position               = UDim2.new(0, 10, 0, 4)
+    nm.Size                   = UDim2.new(1, -74, 0, 17)
+    nm.Position               = UDim2.new(0, 8, 0, 3)
     nm.BackgroundTransparency = 1
     nm.Text                   = index .. ". " .. song.name
     nm.TextColor3             = T.txt
-    nm.TextSize               = 12
+    nm.TextSize               = 11
     nm.Font                   = Enum.Font.GothamBold
     nm.TextXAlignment         = Enum.TextXAlignment.Left
     nm.TextTruncate           = Enum.TextTruncate.AtEnd
 
     local idLbl = Instance.new("TextLabel", row)
-    idLbl.Size                   = UDim2.new(1, -94, 0, 14)
-    idLbl.Position               = UDim2.new(0, 10, 0, 25)
+    idLbl.Size                   = UDim2.new(1, -74, 0, 12)
+    idLbl.Position               = UDim2.new(0, 8, 0, 20)
     idLbl.BackgroundTransparency = 1
     idLbl.Text                   = "ID: " .. song.id
     idLbl.TextColor3             = T.txt2
-    idLbl.TextSize               = 10
+    idLbl.TextSize               = 9
     idLbl.Font                   = Enum.Font.Gotham
     idLbl.TextXAlignment         = Enum.TextXAlignment.Left
 
     local favBtn = Instance.new("TextButton", row)
-    favBtn.Size             = UDim2.new(0, 32, 0, 32)
-    favBtn.Position         = UDim2.new(1, -74, 0.5, -16)
+    favBtn.Size             = UDim2.new(0, 26, 0, 26)
+    favBtn.Position         = UDim2.new(1, -58, 0.5, -13)
     favBtn.BackgroundColor3 = T.bg3
     favBtn.Text             = S.favorites[song.id] and "❤️" or "🤍"
-    favBtn.TextSize         = 13
+    favBtn.TextSize         = 11
     favBtn.BorderSizePixel  = 0
-    corner(favBtn, 7)
+    corner(favBtn, 6)
 
     favBtn.MouseButton1Click:Connect(function()
         if S.favorites[song.id] then
@@ -867,15 +876,15 @@ local function createSongRow(song, parent, index)
     end)
 
     local pBtn = Instance.new("TextButton", row)
-    pBtn.Size             = UDim2.new(0, 34, 0, 32)
-    pBtn.Position         = UDim2.new(1, -38, 0.5, -16)
+    pBtn.Size             = UDim2.new(0, 26, 0, 26)
+    pBtn.Position         = UDim2.new(1, -29, 0.5, -13)
     pBtn.BackgroundColor3 = T.acc
     pBtn.Text             = "▶"
     pBtn.TextColor3       = T.white
-    pBtn.TextSize         = 13
+    pBtn.TextSize         = 11
     pBtn.Font             = Enum.Font.GothamBold
     pBtn.BorderSizePixel  = 0
-    corner(pBtn, 7)
+    corner(pBtn, 6)
 
     pBtn.MouseButton1Click:Connect(function()
         playMusic(song)
@@ -941,8 +950,7 @@ local function playNextSong()
             if s.id == currentPlaying.id then idx = i break end
         end
     end
-    local nextIdx = (idx % #list) + 1
-    playMusic(list[nextIdx])
+    playMusic(list[(idx % #list) + 1])
 end
 
 local function playPrevSong()
@@ -953,8 +961,7 @@ local function playPrevSong()
             if s.id == currentPlaying.id then idx = i break end
         end
     end
-    local prevIdx = (idx - 2) % #list + 1
-    playMusic(list[prevIdx])
+    playMusic(list[(idx - 2) % #list + 1])
 end
 
 local function stopMusic()
@@ -967,16 +974,16 @@ local function stopMusic()
         currentSound = nil
     end
     currentPlaying = nil
-    nowPlayingLabel.Text    = "Chưa phát bài hát nào"
-    statusLabel.Text        = "ID: --  •  Đã dừng"
-    miniTitle.Text          = "🎧 Chưa có nhạc"
-    miniTime.Text           = "0:00 / 0:00"
-    progressBarFill.Size    = UDim2.new(0, 0, 1, 0)
-    miniProgFill.Size       = UDim2.new(0, 0, 1, 0)
-    currentTimeLabel.Text   = "0:00"
-    totalTimeLabel.Text     = "0:00"
-    playPauseMainBtn.Text   = "▶ Tiếp Tục"
-    miniPlayPauseBtn.Text   = "▶"
+    nowPlayingLabel.Text  = "Chưa phát bài hát nào"
+    statusLabel.Text      = "ID: -- • Đã dừng"
+    miniTitle.Text        = "🎧 Chưa có nhạc"
+    miniTime.Text         = "0:00 / 0:00"
+    progressBarFill.Size  = UDim2.new(0, 0, 1, 0)
+    miniProgFill.Size     = UDim2.new(0, 0, 1, 0)
+    currentTimeLabel.Text = "0:00"
+    totalTimeLabel.Text   = "0:00"
+    playPauseMainBtn.Text = "▶ Tiếp Tục"
+    miniPlayPauseBtn.Text = "▶"
     updateFavButtonVisual()
 end
 
@@ -993,7 +1000,7 @@ playMusic = function(songData)
     end
 
     nowPlayingLabel.Text = "⏳ Đang tải: " .. songData.name
-    statusLabel.Text     = "ID: " .. songData.id .. "  •  Đang tải..."
+    statusLabel.Text     = "ID: " .. songData.id
 
     task.spawn(function()
         local ok, snd = pcall(function()
@@ -1033,13 +1040,12 @@ playMusic = function(songData)
         snd:Play()
 
         nowPlayingLabel.Text  = songData.name
-        statusLabel.Text      = "ID: " .. songData.id .. "  •  Đang phát (" .. S.speed .. "x)"
+        statusLabel.Text      = "ID: " .. songData.id .. " • " .. S.speed .. "x"
         miniTitle.Text        = "🎵 " .. songData.name
         playPauseMainBtn.Text = "⏸ Tạm Dừng"
         miniPlayPauseBtn.Text = "⏸"
         updateFavButtonVisual()
 
-        -- Cập nhật lịch sử phát (tối đa 25 bài)
         for i = #S.history, 1, -1 do
             if S.history[i].id == songData.id then
                 table.remove(S.history, i)
@@ -1049,7 +1055,7 @@ playMusic = function(songData)
         if #S.history > 25 then table.remove(S.history) end
         renderHistory()
 
-        showNotif("🎵 Đang phát: " .. songData.name, T.acc)
+        showNotif("🎵 " .. songData.name, T.acc)
 
         snd.Ended:Connect(function()
             if myToken ~= S.playToken then return end
@@ -1145,7 +1151,7 @@ track(UserInputService.InputEnded:Connect(function(i)
 end))
 
 -- ============================================================
--- BUTTON EVENTS & TABS
+-- BUTTON EVENTS & SCALE TOGGLE
 -- ============================================================
 for i, tb in ipairs(tabButtons) do
     tb.MouseButton1Click:Connect(function()
@@ -1188,11 +1194,11 @@ shuffleBtn.MouseButton1Click:Connect(function()
     S.shuffleMode = not S.shuffleMode
     if S.shuffleMode then
         refillShuffle()
-        shuffleBtn.Text = "🔀 Trộn Bài: BẬT"
+        shuffleBtn.Text = "🔀 Trộn: BẬT"
         shuffleBtn.BackgroundColor3 = T.acc
         shuffleBtn.TextColor3 = T.white
     else
-        shuffleBtn.Text = "🔀 Trộn Bài: TẮT"
+        shuffleBtn.Text = "🔀 Trộn: TẮT"
         shuffleBtn.BackgroundColor3 = T.bg2
         shuffleBtn.TextColor3 = T.txt2
     end
@@ -1211,7 +1217,7 @@ repeatBtn.MouseButton1Click:Connect(function()
         repeatBtn.TextColor3 = T.white
     else
         S.repeatMode = "off"
-        repeatBtn.Text = "🔁 Lặp Lại: TẮT"
+        repeatBtn.Text = "🔁 Lặp: TẮT"
         repeatBtn.BackgroundColor3 = T.bg2
         repeatBtn.TextColor3 = T.txt2
     end
@@ -1243,7 +1249,12 @@ searchBox:GetPropertyChangedSignal("Text"):Connect(function()
     renderLibrary(searchBox.Text)
 end)
 
--- Minimize / Restore (Đã fix kích thước gốc 440x510)
+scaleBtn.MouseButton1Click:Connect(function()
+    S.compactMode = not S.compactMode
+    uiScale.Scale = S.compactMode and 0.85 or 1.0
+    scaleBtn.BackgroundColor3 = S.compactMode and T.blue or T.bg3
+end)
+
 local function toggleMinimize()
     S.isMinimized = not S.isMinimized
     mainFrame.Visible = not S.isMinimized
@@ -1288,7 +1299,7 @@ makeDraggable(headerFrame, mainFrame)
 makeDraggable(miniFrame, miniFrame)
 
 -- ============================================================
--- RENDER LOOP: PROGRESS + DISC + 16-BAR EQUALIZER
+-- RENDER LOOP
 -- ============================================================
 local animT = 0
 track(RunService.RenderStepped:Connect(function(dt)
@@ -1310,21 +1321,20 @@ track(RunService.RenderStepped:Connect(function(dt)
         local pulse = math.sin(animT * 6) * 0.5 + 0.5
         diskRing.Color = Color3.fromRGB(45 + pulse * 60, 200, 110 + pulse * 90)
         for i, bar in ipairs(eqBars) do
-            local wave = math.sin(animT * 9 + i * 0.65) * 0.5 + 0.5
+            local wave = math.sin(animT * 9 + i * 0.7) * 0.5 + 0.5
             local jitter = math.cos(animT * 14 - i * 1.1) * 0.25 + 0.75
-            local h = math.clamp(4 + wave * jitter * 18, 4, 22)
-            bar.Size = UDim2.new(0, 12, 0, h)
-            bar.BackgroundColor3 = (h > 16) and T.pink or (h > 11) and T.blue or T.acc
+            local h = math.clamp(3 + wave * jitter * 12, 3, 15)
+            bar.Size = UDim2.new(0, 6, 0, h)
+            bar.BackgroundColor3 = (h > 11) and T.pink or (h > 7) and T.blue or T.acc
         end
     else
         for _, bar in ipairs(eqBars) do
-            bar.Size = UDim2.new(0, 12, 0, 4)
+            bar.Size = UDim2.new(0, 6, 0, 3)
             bar.BackgroundColor3 = T.bg3
         end
     end
 end))
 
--- Khởi tạo thư viện ban đầu
 renderLibrary("")
 updateVolumeUI()
-showNotif("🎵 Mila Music Studio v4.0 đã sẵn sàng!", T.acc)
+showNotif("🎵 Mila Music v4.0 Compact đã sẵn sàng!", T.acc)
